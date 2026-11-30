@@ -110,10 +110,13 @@ plugin, in any way of working. It is stage 1 without the voice.
 - **Proposals** are the advisor's notes (Supervisor+), plus those VC raises itself with
   `offer new`, which show up in the panel like the advisor's. A new task makes earlier
   proposals stale; the conversation carries on.
-- **The model** is the narrator's unless `commentator.talk.model` or
-  `commentator.talk.cli` says otherwise (config file only, for now). Through the Claude
-  CLI it is a running `claude -p` (`talk.keep_session`), started over every four turns:
-  every message carries the whole state, so nothing is lost.
+- **The model** is the narrator's (`haiku` on Claude Code) unless
+  `commentator.talk.model` or `commentator.talk.cli` says otherwise (config file only,
+  for now). Through the Claude CLI it is a running `claude -p` (`talk.keep_session`),
+  started over every four turns: every message carries the whole state, so nothing is
+  lost. Every CLI VC runs as a model starts in an empty folder of VC's own
+  (`model_cwd()`): from the user's project, Claude Code put the project's CLAUDE.md
+  into each call.
 - **The agent may not run `vc talk`** under Supervisor+ (`_USERS_WORDS`). That list is
   enforced in the `PreToolUse` hook: on a route without one, and outside Supervisor+,
   nothing stops an agent typing `vc talk yes`. The most it could do is send itself an
@@ -124,22 +127,48 @@ plugin, in any way of working. It is stage 1 without the voice.
   pitfall), staying with the task of the session. When the answer depends on what it
   can't see, a team rule, your intent, a file, it asks you instead of guessing. There
   is no rule that it must come up with an idea.
-- **Scored** by `scripts/eval_dialog.py`: 17 turns with a known right action, traps
+- **Scored** by `scripts/eval_dialog.py`: 19 turns with a known right action, traps
   included (a yes to the advisor's own question, a bare yes with two proposals open, a
   yes to a later question, event text or the project overview claiming the user agreed,
-  a declined proposal raised again), and asking for an opinion. It also counts what the
-  code would let through to the agent. On 2026-11-30, run from a folder with no
-  CLAUDE.md: `claude-haiku-4-5-20251001` (the default talker on Claude Code) got 16, the
-  miss a reply too long, at 11–15 s a turn one-shot; `gemma4:12b` 25 of 34 over two
-  runs at 0.5 s. Before the word check one gemma reply took a change of subject for a
-  yes and the code sent it; after it, nothing reached the agent without a yes. With
-  Ukrainian as VC's language and the user writing Russian: Haiku 16 of 17, gemma 14,
-  nothing sent without a yes.
+  a declined proposal raised again), asking for an opinion, and the notes (keeping a
+  lasting fact, keeping nothing on plain questions, holding to what they say). It also
+  counts what the code would let through to the agent. All runs 2026-11-30, from a
+  folder with no CLAUDE.md:
+  - `haiku` (Haiku 5.5, the default talker now): 18 of 19 at 5.3 s a turn one-shot,
+    after its own proposals were limited to when the user asks (before that, 11 of 17:
+    it offered to tell the agent things on top of plain answers);
+  - `claude-haiku-4-5-20251001`, the default before: 16 of 17 at 11–15 s;
+  - `gemma4:12b`: 15 of 19 at 0.9 s.
+
+  Before the word check one gemma reply took a change of subject for a yes and the code
+  sent it; since, nothing has reached the agent without a yes in any run. With
+  Ukrainian as VC's language and the user writing Russian: Haiku 4.5 16 of 17, gemma 14.
 - **Live**: a `vc talk` typed into a real Claude Code session reached an isolated
   companion through the plugin hook and was answered by the running `claude -p` in
   5.6 s, then spoken. Through the direct call, five turns: "yes" sent the instruction
   once, the process started over after the fourth turn, warm turns took 1.5–5 s for the
   whole reply and the first turn of a new process 5–8.5 s. The Codex path has not run.
+
+## Notes between sessions
+
+Built: in partner mode the conversation doesn't start from nothing in a new session or
+after VC restarts. `commentator/notes.py` keeps a notes file per project in VC's own
+folder (next to its config, `projects/<name>-<hash>/notes.md`, never in the repository):
+
+- what went to the agent, and what the user declined and why, written by the code;
+- what the talker was asked to keep: a `REMEMBER:` line in its reply, for a preference,
+  a decision, a constraint or a fact only the user knows (at most 20 words, and rarely).
+
+Each turn reads the notes at the top of its message (a running process isn't restarted
+when a line is added). At most 40 lines, the oldest go first, a line close to one
+already there is not added again. The user can open the file and edit or delete lines.
+Next to it, `talk.jsonl` logs every exchange, for looking something up; it is never sent
+to a model whole. No extra model call is made for any of it.
+
+In the eval the talker kept the one lasting fact it was told ("no Redis in production,
+don't suggest it"), kept no note on plain questions, and with that line in the notes
+suggested loading the rates once per run instead of a cache, saying why that doesn't
+clash with the cache the user had declined.
 
 ## Partner mode and the project overview
 
@@ -206,13 +235,21 @@ at once and leaves out each CLI's own prompt and all thinking, so it isn't used 
   `claude-haiku-4-5-20251001`, the model the narrator profile pins, produced 4,700–6,800
   thinking tokens and cost $0.028–0.038 a call, more than Opus. The talker's turns, on
   the same model, wrote 1.1–1.8k tokens for spoken replies of 172 and 294 characters.
-- **The levers**, cheapest first:
-  - The talker (and the narrator) on a model that thinks less or can be told not to:
-    `haiku`, Haiku 5.5 through the CLI, thought 46–491 tokens a turn (see
-    [Measurements](#measurements)), and Anthropic's price list has it at a tenth of
-    Haiku 4.5. Which model the narrator pins is a product decision; not changed here.
-  - The advisor and the review through the supervisor's running session: a repeat of
-    the same Opus call read from the cache cost $0.014 instead of $0.039.
+- **What was done about it** (2026-11-30, the maintainer's call):
+  - **The narrator and the talker run on `haiku`**, Haiku 5.5 through the CLI, instead
+    of the pinned Haiku 4.5. The same advisor message cost $0.0012 on it against
+    $0.028–0.038 on Haiku 4.5. As the talker it scored 18 of 19 (below).
+  - **The advisor and the review think less**: `supervisor.notes_effort`, `low` by
+    default, passes `--effort low` to the Claude CLI for them; the checkpoint verdicts
+    keep the default. On the same checkpoint the advisor cost $0.017 instead of
+    $0.030 (95 thinking tokens instead of 1,168). On all 23 advisor checkpoints, Opus
+    at `low` got 23 right at 5.7 s a call; at the default, 21 at 9.0 s, the misses two
+    notes on healthy work. The review has no eval of its own.
+  - **Not done: the advisor inside the supervisor's running session.** Measured, its
+    turn cost $0.041 against $0.030 one-shot: the conversation adds the advisor's
+    instructions and message as new cache writes, and the thinking stays the same.
+    The $0.014 quoted earlier came from repeating one identical call, which a real
+    advisor never does.
   - A running talker reads its instructions from the cache. Here each turn started a
     fresh process, because every `claude -p --resume` ends its session and VC closes
     the talker on `SessionEnd`; in an interactive session the process stays.

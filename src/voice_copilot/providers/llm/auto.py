@@ -46,11 +46,18 @@ class AutoCommentatorProvider(LLMProvider):
     prompt_style = "cli"
 
     def __init__(
-        self, cli: str | None = None, binary: str | None = None, model: str | None = None
+        self,
+        cli: str | None = None,
+        binary: str | None = None,
+        model: str | None = None,
+        effort: str | None = None,
     ) -> None:
         self._cli = cli
         self._binary = binary
         self._model = model
+        #: How hard the model thinks, where the CLI takes it (`--effort` on Claude Code):
+        #: most of a strong call's price is its thinking.
+        self._effort = effort
 
     async def stream_chat(
         self,
@@ -94,6 +101,7 @@ class AutoCommentatorProvider(LLMProvider):
                 user_content,
                 model=self._model,
                 system_file_path=system_path,
+                effort=self._effort,
             )
             log.info(
                 "auto(%s): %s",

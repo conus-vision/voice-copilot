@@ -91,7 +91,7 @@ def _commentator(
         supervisor=SupervisorConfig(mode=mode, react=react, pause_s=12, **sup),  # type: ignore[arg-type]
     )
     c = Commentator(EventBus(), cfg, "en", llm=llm)  # type: ignore[arg-type]
-    c._supervisor = lambda: llm  # type: ignore[method-assign, assignment, return-value]
+    c._supervisor = lambda *_effort: llm  # type: ignore[method-assign, assignment, return-value]
     return c, llm
 
 

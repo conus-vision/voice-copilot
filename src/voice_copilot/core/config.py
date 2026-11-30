@@ -199,6 +199,11 @@ class SupervisorConfig(BaseModel):
     #: Supervisor+'s advisor: off; on (notes in the panel, sent to the agent when the
     #: user says so); auto (sent at once).
     advice: Literal["off", "on", "auto"] = "on"
+    #: How hard the advisor and the end-of-work review think, on the Claude CLI
+    #: (`--effort`). Their price is mostly thinking: `low` cost about 40% less on the
+    #: advisor's eval for the same notes (docs/partner-mode.md). The checkpoint verdicts
+    #: keep the CLI's default. Empty: the default for them too.
+    notes_effort: str | None = "low"
 
     _legacy_mode = field_validator("mode", mode="before")(_legacy_supervisor_mode)
 

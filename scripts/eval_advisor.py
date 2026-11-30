@@ -13,6 +13,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import re
+import shutil
 import sys
 import time
 from pathlib import Path
@@ -26,6 +27,7 @@ from eval_supervisor import _provider
 from voice_copilot.commentator.casefile import parse_advice
 from voice_copilot.commentator.format import build_advisor_user
 from voice_copilot.commentator.prompts import fill
+from voice_copilot.providers import registry
 from voice_copilot.providers.llm.base import LLMMessage
 
 #: Set from --no-project: what the overview adds, measured by leaving it out.
@@ -96,6 +98,11 @@ async def _advise(
 
 async def _main(args: argparse.Namespace) -> None:
     llm, style = _provider(args.model)
+    if args.effort:
+        # As the app calls it: the supervisor's model, thinking less (`notes_effort`).
+        _, cli, name = args.model.split(":", 2)
+        options = {"cli": cli, "binary": shutil.which(cli), "model": name, "effort": args.effort}
+        llm = registry.build("llm", "auto", options)
     system = fill(args.prompt.read_text(encoding="utf-8").strip(), args.language, style)
     right = total = failed = missed = false_alarms = no_watch = 0
     started = time.monotonic()
@@ -140,6 +147,7 @@ if __name__ == "__main__":
     parser.add_argument("--repeats", type=int, default=1)
     parser.add_argument("--show", action="store_true", help="print what the model said")
     parser.add_argument("--only", nargs="+", help="score these case ids only")
+    parser.add_argument("--effort", help="--effort for a cli:claude model, e.g. low")
     parser.add_argument(
         "--no-project", action="store_true", help="leave out the project overview cases carry"
     )

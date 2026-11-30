@@ -302,7 +302,7 @@ def _center(monkeypatch: pytest.MonkeyPatch, *, hub: _Hub | None = None) -> dict
     llm = _FakeLLM()
     adapter = HookAdapter(bus, registry)
     commentator = Commentator(bus, CommentatorConfig(), "en", llm=llm)  # type: ignore[arg-type]
-    monkeypatch.setattr(commentator, "_supervisor", lambda: llm)
+    monkeypatch.setattr(commentator, "_supervisor", lambda *_effort: llm)
     saved: list[Config] = []
     monkeypatch.setattr(web_server, "save_config", saved.append)
     app = FastAPI()

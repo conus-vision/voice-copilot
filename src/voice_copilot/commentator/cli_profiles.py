@@ -25,6 +25,8 @@ class NarrationProfile:
     # flag (path only). This dodges the Windows `.cmd` batch layer mangling a
     # big multi-line arg — the reason claude lost its prompt otherwise.
     system_file_flag: str | None = None
+    # If set, how to ask the CLI to think less (`--effort low`). None: it can't be asked.
+    effort_flag: str | None = None
 
 
 NARRATION_PROFILES: dict[str, NarrationProfile] = {
@@ -69,6 +71,7 @@ NARRATION_PROFILES: dict[str, NarrationProfile] = {
         model="haiku",
         strong_model="sonnet",
         system_file_flag="--system-prompt-file",
+        effort_flag="--effort",
     ),
     # `exec` alone inherits the user's whole codex setup — their heavyweight
     # model, `reasoning_effort = ultra`, MCP servers, plugins — which makes a
@@ -167,6 +170,7 @@ def build_narration_command(
     *,
     model: str | None = None,
     system_file_path: str | None = None,
+    effort: str | None = None,
 ) -> tuple[list[str], str | None]:
     """Return (argv, stdin_text) for a one-shot narration completion.
 
@@ -185,6 +189,8 @@ def build_narration_command(
         argv += [profile.system_flag, system or ""]
     else:
         prompt = _flatten(system, user)
+    if effort and profile.effort_flag:
+        argv += [profile.effort_flag, effort]
     argv += profile.args
     if profile.input_mode == "stdin":
         return argv, prompt

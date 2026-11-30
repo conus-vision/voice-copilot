@@ -229,6 +229,8 @@ class Commentator:
         self._supervisor_llm: LLMProvider | None = None
         self._supervisor_key: str | None = None
         self._talker_llm: LLMProvider | None = None
+        #: The supervisor's model thinking less, for the advisor and the review.
+        self._light_llms: dict[str, LLMProvider] = {}
         self._talker_key: str | None = None
         #: By (language, prompt style): the supervisor may run through another CLI.
         self._supervisor_prompts: dict[tuple[str, str], str] = {}
@@ -1293,9 +1295,10 @@ class Commentator:
             for t in self._supervisor_tasks
         )
 
-    def _supervisor(self) -> LLMProvider:
+    def _supervisor(self, effort: str | None = None) -> LLMProvider:
         """The supervisor's LLM: the narrator's provider with a stronger model, or another
-        CLI on its own login when the user picked one."""
+        CLI on its own login when the user picked one. `effort`: think less, where the CLI
+        takes it (the advisor and the review); the verdicts keep the default."""
         sup = self._cfg.supervisor
         provider = self._cfg.provider
         name = provider.name
@@ -1313,6 +1316,12 @@ class Commentator:
             )
         if model:
             options["model"] = model
+        if effort and name == "auto":
+            options["effort"] = effort
+            key = f"{name}:{sorted(options.items())}"
+            if key not in self._light_llms:
+                self._light_llms[key] = cast(LLMProvider, registry.build("llm", name, options))
+            return self._light_llms[key]
         key = f"{name}:{sorted(options.items())}"
         if self._supervisor_llm is None or key != self._supervisor_key:
             self._supervisor_llm = cast(LLMProvider, registry.build("llm", name, options))
@@ -1836,7 +1845,9 @@ class Commentator:
         pieces: list[str] = []
         system = ""
         try:
-            llm = await asyncio.to_thread(self._supervisor)
+            # The advisor and the review: the supervisor's model, thinking less.
+            effort = self._cfg.supervisor.notes_effort
+            llm = await asyncio.to_thread(self._supervisor, effort)
             system = load(self._language, getattr(llm, "prompt_style", "api"))
             async with asyncio.timeout(_LLM_TIMEOUT_S):
                 stream = llm.stream_chat(
