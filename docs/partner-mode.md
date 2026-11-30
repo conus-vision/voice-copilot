@@ -170,6 +170,12 @@ don't suggest it"), kept no note on plain questions, and with that line in the n
 suggested loading the rates once per run instead of a cache, saying why that doesn't
 clash with the cache the user had declined.
 
+Live, 2026-11-30, through real Claude Code sessions and an isolated companion: told in
+one session that production has no Redis, the talker (Haiku 5.5, 4 s, 252 output
+tokens) kept the line; asked in a brand-new session what it remembered, it answered
+with that note and nothing more. In the same run the narrator ran on `haiku`, and the
+advisor and the review on `opus --effort low`.
+
 ## Partner mode and the project overview
 
 Built: `vc talk on|off` (`commentator.talk.enabled`, off by default). Off, nothing new
