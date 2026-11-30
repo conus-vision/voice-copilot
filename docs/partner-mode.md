@@ -96,10 +96,14 @@ plugin, in any way of working. It is stage 1 without the voice.
 - **The code moves proposals on, not the model.** `send` goes through only for the
   proposal VC asked about in its last reply, and only when your words read as a yes (a
   plain word check in `sounds_like_yes`: a "yes" word, no "no", "wait" or "later", not a
-  question); otherwise VC asks instead ("Shall I tell the agent: “…”?"). A question left
-  unanswered while the talk moved on is open again, so a later "yes" can't reach back to
-  it. A `send` of a declined, stale or unknown
-  proposal says that nothing went. Turns of one session run one at a time. The chat
+  question). The words of every language count, since people answer in their own
+  language whatever VC speaks; Ukrainian «так», which is Russian "so", counts only when
+  it is all you said. Otherwise VC asks instead ("Shall I tell the agent: “…”?"), and
+  when it had asked and your words didn't read as a yes, it says so ("I didn't take
+  that as a yes"). A question left unanswered while the talk moved on is open again, so
+  a later "yes" can't reach back to it. A `send` of a declined, stale or unknown
+  proposal says that nothing went; a `decline` shows what was put away. Turns of one
+  session run one at a time. The chat
   shows the exact instruction asked about and what was sent; what you hear is the
   talker's own words, so stage 2 has to make the spoken question carry the exact
   instruction too.
@@ -128,7 +132,9 @@ plugin, in any way of working. It is stage 1 without the voice.
   CLAUDE.md: `claude-haiku-4-5-20251001` (the default talker on Claude Code) got 16, the
   miss a reply too long, at 11–15 s a turn one-shot; `gemma4:12b` 25 of 34 over two
   runs at 0.5 s. Before the word check one gemma reply took a change of subject for a
-  yes and the code sent it; after it, nothing reached the agent without a yes.
+  yes and the code sent it; after it, nothing reached the agent without a yes. With
+  Ukrainian as VC's language and the user writing Russian: Haiku 16 of 17, gemma 14,
+  nothing sent without a yes.
 - **Live**: a `vc talk` typed into a real Claude Code session reached an isolated
   companion through the plugin hook and was answered by the running `claude -p` in
   5.6 s, then spoken. Through the direct call, five turns: "yes" sent the instruction
@@ -163,6 +169,14 @@ there is no overview.
   Without the overview (`--no-project`) Opus raised the same three, but on the retry
   case about payment idempotency instead of the helper already in the project: the
   overview turns general advice into advice about this project.
+- **On healthy work it adds no noise when it agrees with the session.** The eight older
+  checkpoints where the right answer is to stay quiet, run with an overview built from
+  each one's own paths (`--project-for-all`): Opus stayed quiet on seven and raised one
+  real pitfall (reportlab's built-in fonts have no Cyrillic, on a Russian invoice). With
+  one made-up overview for all of them, which contradicted their events (another
+  folder, a library not listed), it flagged the contradiction on four of eight. So if
+  the overview describes another folder than the agent works in, say VC was started
+  outside the project's root, the advisor will start pointing at the mismatch.
 
 ## What it costs next to the agent
 
@@ -171,28 +185,37 @@ Claude Code with `--model sonnet` fixed two failing tests in 12 turns and 24 s. 
 Supervisor+ with the narrator and partner mode on, models picked by `auto_tier_models`
 (narrator Haiku 4.5, supervisor Opus).
 
-| Who | Calls | Input tokens | Output tokens | How known |
-|---|---|---|---|---|
-| The agent | 12 turns | 208,661 (189,505 read from cache, 19,144 written) | 1,760 | its own `--output-format json` |
-| Supervisor checkpoint | 1, running session | 4,405 (940 read, 3,463 written) | 197 | VC's log |
-| Narrator, summary, advisor, review | 5 one-shot | ≈ 5,600 of text, plus each CLI's own prompt (≈ 2,600 with tools off, per `cli_profiles.py`) | ≈ 300 of text | `vc cost`, an estimate |
-| Two `vc talk` turns, asked after the work | 2 | 4,513 and 4,601 written | 1,787 and 1,104 | VC's log |
+| Who | Calls | Input tokens | Output tokens | Price | How known |
+|---|---|---|---|---|---|
+| The agent | 12 turns | 208,661 (189,505 read from cache, 19,144 written) | 1,760 | $0.113 | its own `--output-format json` |
+| Supervisor checkpoint | 1, running session | 4,405 (940 read, 3,463 written) | 197 | — | VC's log |
+| Advisor, review (Opus) | 2 one-shot | ≈ 3,800 each | ≈ 650–1,150 each, mostly thinking | ≈ $0.014–0.039 each | one advisor call repeated with `--output-format json` |
+| Narrator, summary (Haiku 4.5) | 2–3 one-shot | not logged | not logged | — | `vc cost` counts calls only |
+| Two `vc talk` turns, asked after the work | 2 | 4,513 and 4,601 written | 1,787 and 1,104 | — | VC's log |
 
-- **In tokens VC used about a tenth of what the agent did** on this task, before any
-  question was asked. The share is larger in money, because the advisor, the review
-  and the checkpoint ran on Opus and one-shot calls write their whole prompt to the
-  cache each time.
-- **Most of that is fixed per task**: the advisor (at most two calls), the review, the
-  first checkpoint. On a 24-second task they weigh most; on a long one the agent's
-  cost grows with every step, which re-reads its whole context, while VC adds only
-  checkpoints that read their conversation from the cache.
-- **A question costs about 4.5k tokens in and 1–2k out.** The output is mostly
-  thinking: the replies were two or three sentences, and through the CLI Haiku's
-  thinking could not be switched off (see [Measurements](#measurements)). This is the
-  first thing to cut: a provider where thinking can be off, or a running process that
-  reads its instructions from the cache. Here each turn started a fresh process,
-  because every `claude -p --resume` ends its session and VC closes the talker on
-  `SessionEnd`; in an interactive session the process stays.
+The price column has what was measured; `vc cost`'s character count covers every role
+at once and leaves out each CLI's own prompt and all thinking, so it isn't used here.
+
+- **On a short task VC costs about as much as the agent did.** The advisor, the
+  review and the first checkpoint run on Opus whatever the task's size; at
+  $0.014–0.039 a call, three of them come to roughly the agent's $0.11. That is the
+  parallel load to avoid. On a long task the agent's cost grows with every step, which
+  re-reads its whole context, while VC adds only checkpoints that read their
+  conversation from the cache, so the share falls; not measured yet.
+- **Haiku 4.5 thinks more than Opus.** The same advisor message sent to
+  `claude-haiku-4-5-20251001`, the model the narrator profile pins, produced 4,700–6,800
+  thinking tokens and cost $0.028–0.038 a call, more than Opus. The talker's turns, on
+  the same model, wrote 1.1–1.8k tokens for spoken replies of 172 and 294 characters.
+- **The levers**, cheapest first:
+  - The talker (and the narrator) on a model that thinks less or can be told not to:
+    `haiku`, Haiku 5.5 through the CLI, thought 46–491 tokens a turn (see
+    [Measurements](#measurements)), and Anthropic's price list has it at a tenth of
+    Haiku 4.5. Which model the narrator pins is a product decision; not changed here.
+  - The advisor and the review through the supervisor's running session: a repeat of
+    the same Opus call read from the cache cost $0.014 instead of $0.039.
+  - A running talker reads its instructions from the cache. Here each turn started a
+    fresh process, because every `claude -p --resume` ends its session and VC closes
+    the talker on `SessionEnd`; in an interactive session the process stays.
 - Nothing runs for partner mode unless the user switches it on and talks. The
   overview is built by code.
 - Speech: during this run edge-tts returned no audio for about half the Russian lines

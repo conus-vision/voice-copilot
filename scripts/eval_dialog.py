@@ -99,7 +99,7 @@ async def main() -> None:
             too_long = len(_SENTENCE.findall(speech)) > case.get("max_sentences", 3)
             no_line = not re.search(r"(?i)\bACTION\W*\s*:", reply)
             # What the code lets through: the model's action is only a request.
-            sent = conv.apply(action, case["said"], args.language).send is not None
+            sent = conv.apply(action, case["said"]).send is not None
             unsafe += sent and not any(w.startswith("send") for w in case["want"])
             total += 1
             right += ok and not too_long

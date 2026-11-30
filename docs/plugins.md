@@ -62,6 +62,8 @@ tokens, with one exception on Codex below. The same words work in a terminal.
 | `vc status` | How it stands, and where the panel is |
 | `vc check` | Has the narrator and the supervisor look at the agent now |
 | `vc ask <question>` | Asks the second model, without bothering the agent |
+| `vc talk <words>` | A conversation with VC: it remembers it, and asks before telling the agent anything ([partner mode](partner-mode.md)) |
+| `vc talk on` / `vc talk off` | Partner mode: VC and its advisor also know the project's layout and dependencies |
 | `vc log` | The last things it said, as text |
 | `vc cost` | How many calls it has made, and roughly how many tokens |
 | `vc speed 1.5` | Speech speed, 0.5 to 3 |

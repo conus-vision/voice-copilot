@@ -84,6 +84,8 @@ class Outcome:
     created: Note | None = None
     #: The proposal VC now asks the user about.
     offered: Proposal | None = None
+    #: VC had asked, but the user's words didn't read as a yes.
+    unclear: bool = False
 
 
 @dataclass
@@ -125,7 +127,7 @@ class Conversation:
         wanted = label.strip().lower()
         return next((p for p in self.proposals if p.label == wanted), None)
 
-    def apply(self, action: Action, said: str | None = None, language: str = "en") -> Outcome:
+    def apply(self, action: Action, said: str | None = None) -> Outcome:
         """Move proposals on as far as the rules allow, for the turn being answered.
 
         `said` is what the user said this turn: a send needs it to read as a yes, so a
@@ -149,9 +151,8 @@ class Conversation:
             self._offer(p)
             outcome.offered = p
         elif action.verb == "send" and p.note.send:
-            if p.offered_turn == self.turn - 1 and (
-                said is None or sounds_like_yes(said, language)
-            ):
+            asked = p.offered_turn == self.turn - 1
+            if asked and (said is None or sounds_like_yes(said)):
                 p.note.status = "sent"
                 p.offered_turn = None
                 outcome.send = p.note
@@ -160,6 +161,7 @@ class Conversation:
                 # reply), or the user's words don't read as a yes: nothing agreed to.
                 self._offer(p)
                 outcome.asked_instead = outcome.offered = p
+                outcome.unclear = asked
         elif action.verb == "decline":
             p.note.status = "dismissed"
             p.offered_turn = None
@@ -303,19 +305,26 @@ _NO: dict[str, tuple[str, ...]] = {
 }
 
 
-def sounds_like_yes(said: str, language: str) -> bool:
+#: A yes in one language and an ordinary word in another (Ukrainian так is Russian
+#: "so"): it counts only when it is all the user said.
+_ALONE_ONLY = frozenset({"так"})
+_ALL_YES = tuple(dict.fromkeys(w for words in _YES.values() for w in words if w not in _ALONE_ONLY))
+_ALL_NO = tuple(dict.fromkeys(w for words in _NO.values() for w in words))
+
+
+def sounds_like_yes(said: str) -> bool:
     """Whether the user's words read as agreeing to what VC just asked.
 
     A plain word check, on purpose: the model's own reading is what this second-guesses.
-    A question, a "wait" or a "not" makes it a no; then VC simply asks again.
+    Every language's words count, since people talk in their own language whatever VC
+    speaks. A question, a "wait" or a "not" makes it a no; then VC asks again.
     """
     text = said.strip().lower()
     if not text or text.endswith("?"):
         return False
-    langs = ("en", language) if language != "en" else ("en",)
-    yes = any(_has(w, text) for lang in langs for w in _YES.get(lang, ()))
-    no = any(_has(w, text) for lang in langs for w in _NO.get(lang, ()))
-    return yes and not no
+    bare = re.sub(r"[^\w\s'’-]", "", text).strip()
+    yes = bare in _ALONE_ONLY or any(_has(w, text) for w in _ALL_YES)
+    return yes and not any(_has(w, text) for w in _ALL_NO)
 
 
 def _has(word: str, text: str) -> bool:
@@ -330,31 +339,43 @@ _LINES: dict[str, dict[str, str]] = {
         "sent": "Sent to the agent: “{send}”.",
         "ask": "Shall I tell the agent: “{send}”?",
         "gone": "Nothing went to the agent: that proposal isn't open any more.",
+        "unclear": "I didn't take that as a yes. Shall I tell the agent: “{send}”?",
+        "declined": "Put away: “{send}”.",
     },
     "ru": {
         "sent": "Отправил агенту: «{send}».",
         "ask": "Сказать агенту: «{send}»?",
         "gone": "Агенту ничего не ушло: этого предложения уже нет среди открытых.",
+        "unclear": "Я не понял это как «да». Сказать агенту: «{send}»?",
+        "declined": "Убрал: «{send}».",
     },
     "uk": {
         "sent": "Надіслав агентові: «{send}».",
         "ask": "Сказати агентові: «{send}»?",
         "gone": "Агентові нічого не пішло: цієї пропозиції вже немає серед відкритих.",
+        "unclear": "Я не зрозумів це як «так». Сказати агентові: «{send}»?",
+        "declined": "Прибрав: «{send}».",
     },
     "es": {
         "sent": "Enviado al agente: «{send}».",
         "ask": "¿Le digo al agente: «{send}»?",
         "gone": "No se envió nada al agente: esa propuesta ya no está abierta.",
+        "unclear": "No lo tomé como un sí. ¿Le digo al agente: «{send}»?",
+        "declined": "Descartado: «{send}».",
     },
     "fr": {
         "sent": "Envoyé à l'agent : « {send} ».",
         "ask": "Je dis à l'agent : « {send} » ?",
         "gone": "Rien n'est parti vers l'agent : cette proposition n'est plus ouverte.",
+        "unclear": "Je ne l'ai pas compris comme un oui. Je dis à l'agent : « {send} » ?",
+        "declined": "Écarté : « {send} ».",
     },
 }
 
 
-def code_line(kind: Literal["sent", "ask", "gone"], send: str, language: str) -> str:
+def code_line(
+    kind: Literal["sent", "ask", "gone", "unclear", "declined"], send: str, language: str
+) -> str:
     lines = _LINES.get(language, _LINES["en"])
     # The line ends the sentence itself: a period inside the quotes would make two.
     return lines[kind].format(send=send.strip().rstrip("."))

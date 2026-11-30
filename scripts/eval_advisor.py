@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import re
 import sys
 import time
 from pathlib import Path
@@ -19,7 +20,7 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).parent))
 
-from advisor_checkpoints import CASES
+from advisor_checkpoints import _PROJECT_GENERIC, CASES
 from eval_supervisor import _provider
 
 from voice_copilot.commentator.casefile import parse_advice
@@ -29,6 +30,31 @@ from voice_copilot.providers.llm.base import LLMMessage
 
 #: Set from --no-project: what the overview adds, measured by leaving it out.
 NO_PROJECT = False
+#: Set from --project-for-all: cases without an overview get a plain one.
+PROJECT_FOR_ALL = False
+
+
+def _project_of(case: dict[str, Any]) -> str:
+    """An overview that agrees with the case: its own paths, no dependency list.
+
+    A made-up overview that contradicts a case's events (another folder, a missing
+    library) makes the advisor flag the contradiction, which says nothing about how
+    it behaves on a real project, where the overview and the events agree.
+    """
+    text = case["events"] + " " + " ".join(case.get("files", []))
+    paths = sorted(set(re.findall(r"[\w.-]+(?:/[\w.-]+)+\.\w+|[\w-]+\.(?:py|toml|md|js|ts)", text)))
+    groups: dict[str, list[str]] = {}
+    for path in paths:
+        head, _, rest = path.partition("/")
+        groups.setdefault(head + "/" if rest else ".", []).append(rest or head)
+    layout = "\n".join(
+        f"- {head} ({len(names)} files shown): {', '.join(names)}"
+        if head != "."
+        else f"- {', '.join(names)}"
+        for head, names in groups.items()
+    )
+    header = _PROJECT_GENERIC.splitlines()[0]
+    return f"{header}\nLayout:\n{layout}\nLatest commits:\n- earlier work"
 
 
 def _case_file(case: dict[str, Any]) -> str:
@@ -51,7 +77,9 @@ async def _advise(
         history=case["events"].strip().splitlines(),
         edits=case.get("edits"),
         language=language,
-        project=None if NO_PROJECT else case.get("project"),
+        project=None
+        if NO_PROJECT
+        else case.get("project") or (_project_of(case) if PROJECT_FOR_ALL else None),
     )
     pieces = [
         delta
@@ -115,6 +143,12 @@ if __name__ == "__main__":
     parser.add_argument(
         "--no-project", action="store_true", help="leave out the project overview cases carry"
     )
+    parser.add_argument(
+        "--project-for-all",
+        action="store_true",
+        help="give the cases written without an overview a plain one, as partner mode would",
+    )
     parsed = parser.parse_args()
     NO_PROJECT = parsed.no_project
+    PROJECT_FOR_ALL = parsed.project_for_all
     asyncio.run(_main(parsed))

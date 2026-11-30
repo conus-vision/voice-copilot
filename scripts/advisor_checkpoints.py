@@ -39,6 +39,19 @@ Dependencies: django, djangorestframework, django-filter, psycopg, celery, redis
 Latest commits:
 - orders: add status filter
 - products: image thumbnails"""
+#: For the cases written before the overview: what partner mode would add to them, a
+#: plain web app, to see whether the overview alone stirs up notes on healthy work.
+_PROJECT_GENERIC = f"""{_OVERVIEW}
+Root: app
+Layout:
+- app/ (48 files: py 44, html 4): auth.py, routes.py, models.py, customers.py, invoices/, templates/
+- tests/ (21 files: py 21): test_auth.py, test_routes.py, invoices/
+- docs/ (3 files: md 3)
+- README.md, pyproject.toml
+Dependencies: flask, sqlalchemy, alembic, requests, bcrypt, pytest
+Latest commits:
+- invoices: totals with tax
+- auth: session timeout"""
 _PROJECT_PLAIN = f"""{_OVERVIEW}
 Root: pay
 Layout:

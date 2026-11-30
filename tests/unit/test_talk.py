@@ -106,10 +106,10 @@ def test_a_send_needs_the_users_words_to_read_as_a_yes() -> None:
     conv.apply(Action("offer", "p1"))
     conv.begin_turn()
     # A model took a change of subject for consent: the words say otherwise.
-    outcome = conv.apply(Action("send", "p1"), "Подожди, а зачем он вообще читал config.py?", "ru")
-    assert outcome.send is None and outcome.asked_instead is not None
+    outcome = conv.apply(Action("send", "p1"), "Подожди, а зачем он вообще читал config.py?")
+    assert outcome.send is None and outcome.asked_instead is not None and outcome.unclear
     conv.begin_turn()
-    assert conv.apply(Action("send", "p1"), "Да, давай.", "ru").send is note
+    assert conv.apply(Action("send", "p1"), "Да, давай.").send is note
 
 
 @pytest.mark.parametrize(
@@ -125,10 +125,16 @@ def test_a_send_needs_the_users_words_to_read_as_a_yes() -> None:
         ("Так зачем он это сделал", False),
         ("А это точно нужно?", False),
         ("", False),
+        # Whatever VC speaks: the user talks in their own language.
+        ("Так.", True),
+        ("Так, надсилай", True),
+        ("Так зачем он это сделал", False),
+        ("Ні, не треба", False),
+        ("Sure, go ahead", True),
     ],
 )
 def test_what_counts_as_a_yes(said: str, yes: bool) -> None:
-    assert sounds_like_yes(said, "ru") is yes
+    assert sounds_like_yes(said) is yes
 
 
 def test_asking_and_sending_in_the_same_reply_sends_nothing() -> None:
@@ -277,6 +283,26 @@ async def test_turns_of_one_session_wait_for_each_other(monkeypatch: pytest.Monk
         ["start раз", "end раз", "start два", "end два"],
         ["start два", "end два", "start раз", "end раз"],
     )
+
+
+async def test_a_no_heard_as_a_yes_is_asked_again_and_said_so(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    talker = _Talker("Сказать ему? ACTION: offer p1", "Передаю. ACTION: send p1")
+    commentator, bus = _commentator(monkeypatch, talker)
+    _ctx_of(commentator).case.notes.append(_note())
+    await commentator.talk("что с ключом?", "s")
+    async with bus.subscribe() as q:
+        reply = await commentator.talk("подожди, потом", "s")
+        assert _drain(q, EventKind.USER_MESSAGE) == []
+    assert reply.startswith("Я не понял это как «да»")
+
+
+async def test_what_vc_put_away_is_shown(monkeypatch: pytest.MonkeyPatch) -> None:
+    commentator, _ = _commentator(monkeypatch, _Talker("Понял. ACTION: decline p1 тестовый ключ"))
+    _ctx_of(commentator).case.notes.append(_note())
+    reply = await commentator.talk("это тестовый ключ", "s")
+    assert reply.endswith("Убрал: «Ключ в config.py — так задумано?».")
 
 
 async def test_a_send_nobody_agreed_to_becomes_a_question(monkeypatch: pytest.MonkeyPatch) -> None:

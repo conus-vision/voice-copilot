@@ -31,7 +31,7 @@ from collections import Counter, deque
 from collections.abc import Coroutine
 from dataclasses import dataclass, field
 from difflib import SequenceMatcher
-from typing import Any, cast
+from typing import Any, Literal, cast
 from uuid import uuid4
 
 from voice_copilot.commentator.casefile import CaseFile, Note, parse_advice
@@ -403,7 +403,7 @@ class Commentator:
         )
         reply = await self._talker_reply(key, user_content, await self._project_overview(ctx))
         speech, action = parse_talk_reply(reply)
-        outcome = conv.apply(action, said, self._language)
+        outcome = conv.apply(action, said)
         log.info("talk (%s): %s -> %s %s", key, said, action.verb, action.label or "")
         extra: list[str] = []
         if outcome.created is not None:
@@ -415,8 +415,10 @@ class Commentator:
             await self._send_note(outcome.send, key)
             extra.append(talk_line("sent", outcome.send.send or "", self._language))
         elif outcome.asked_instead is not None:
-            # It said it was sending what the user was never asked about: ask instead.
-            speech = talk_line("ask", outcome.asked_instead.note.send or "", self._language)
+            # It said it was sending what the user wasn't asked about, or the user's words
+            # didn't read as a yes: ask instead, and say which.
+            kind: Literal["ask", "unclear"] = "unclear" if outcome.unclear else "ask"
+            speech = talk_line(kind, outcome.asked_instead.note.send or "", self._language)
         elif outcome.offered is not None:
             extra.append(talk_line("ask", outcome.offered.note.send or "", self._language))
         elif action.verb == "send":
@@ -424,6 +426,8 @@ class Commentator:
             speech = talk_line("gone", "", self._language)
         if outcome.declined is not None:
             await self._note_decided(outcome.declined, key)
+            # A model can misread a no: the chat shows what was put away.
+            extra.append(talk_line("declined", outcome.declined.text, self._language))
         if not speech:
             raise RuntimeError("the talker's model returned no words")
         conv.record(said, speech)
