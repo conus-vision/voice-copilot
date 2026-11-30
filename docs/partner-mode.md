@@ -1,0 +1,292 @@
+# Partner mode
+
+> **Status: proposed, not implemented.** The shape below was agreed with the
+> maintainer on 2026-11-30. Defaults, numbers and names marked *provisional* are
+> proposals, not decisions. The research behind it is the local report
+> `reports/Живой голосовой диалог с комментатором.md` (not committed).
+
+A way of working in which you talk with Voice Copilot like with a colleague who
+watches the agent's screen. You ask questions, you hand out things to look into, and
+VC brings its own ideas and waits for your go-ahead before it spends time on them.
+Supervisor+ keeps guarding the agent; the narrator goes quiet, and says what the agent
+is doing when you ask.
+
+## What was decided
+
+- A separate mode with settings a user can grasp, not a layer that changes every mode.
+- VC may propose ideas, for example to look deeper into an approach, and waits for consent.
+- You can ask VC a question or ask it to look into something at any time.
+- Several proposals may be open at once. When it is unclear what "yes" refers to, VC asks.
+- The prompt never carries the whole conversation: VC keeps a summary of what matters
+  and fetches the rest when needed, including through parallel sessions.
+- The dialog and VC itself can be switched on and off by voice. The wake word is a setting.
+- VC edits files only on an exact instruction from you. Anything less exact, it asks.
+  It may also propose a concrete edit itself and apply it on your "yes".
+- You choose the models the conversation runs on, and VC recommends which.
+
+## Three kinds of exchange
+
+| | Who starts | What happens | Consent |
+|---|---|---|---|
+| **Question** | you | answered at once from the summary; if it needs digging, VC says so and offers to look | none |
+| **Task** | you ("find out why it touches the migrations") | VC acknowledges in one sentence, investigates in the background, and reports when done | given by asking |
+| **Proposal** | VC ("It caches in memory, and the project already has Redis. Shall I check whether that is simpler?") | waits; yes → investigation, no → remembered with the reason, silence → stays in the panel until it goes stale | yes / no |
+
+There are two consent gates, and they stay separate:
+
+1. **To investigate.** An investigation spends budget, and through a subscription it
+   spends the agent's own limits.
+2. **To tell the agent.** A finding worth acting on becomes an advisor note with a
+   SEND line and reaches the agent only through the existing approval: the panel
+   button or `vc send`.
+
+### What "yes" refers to
+
+Each open proposal has a short label ("Redis", "migrations"). With every reply the
+talker returns an action next to its text: accept *id*, decline *id* with a reason,
+ask, or nothing. Code applies an action only to a proposal in the open list, so the
+model cannot accept something that was never offered.
+
+- One proposal spoken since your last utterance: "yes" means that one.
+- Several, or a long gap: VC asks, "Redis or the migrations?"
+- You can name it yourself: "go on with the cache".
+
+A proposal goes **stale** when the agent moves past it (the files it was about were
+rewritten, or the task changed). It stays visible in the panel as stale.
+
+A declined proposal is not raised again unless it bears on security or data loss and
+there is new evidence. The reason is kept, and you can delete the record in the panel.
+
+## Context: a summary, not a transcript
+
+Every turn of the talker is built from layers:
+
+| Layer | Kept by | Changes |
+|---|---|---|
+| Persona and rules; the project's CLAUDE.md / AGENTS.md; repository map | code | rarely, so it sits in the prompt cache |
+| Project and session summary: case file, files touched, where the agent is heading | code, analyst | per agent step |
+| **Conversation summary**: your decisions (accepted, declined and why), open proposals with labels, investigations one line each, agreements ("remind me about the indexes after the tests"), a "not now" window | code for the structured items; a cheap model for the free-text part, in the background after each turn | per turn |
+| The last two or three exchanges, verbatim | code | per turn |
+| What you just said | — | — |
+
+Fetched only when needed:
+
+- **The full conversation log** stays on disk. When you refer back ("this morning
+  you said something about indexes"), VC searches it and pulls in that piece.
+- **Each investigation is its own short session** with a narrow prompt: the
+  question, the relevant slice of the summary, the files. What comes back into the
+  summary is two or three lines; the details go to the panel, and the session is thrown away.
+
+So the talker is not a conversation that grows inside a running `claude -p`
+(`LiveClaude` keeps everything). On the Claude CLI it is a warm process restarted
+from the summary every few turns (*provisional* count): a warm process gave the first
+words about twice as fast as a fresh call per turn (see [Measurements](#measurements)).
+
+## Investigations
+
+| Brain | How |
+|---|---|
+| Claude CLI | `claude -p` with Read, Grep and Glob only, working folder = project root |
+| Codex CLI | `codex exec --sandbox read-only` in the project root |
+| API providers (no tools in VC today) | VC picks the files the question names and sends one call |
+
+- Up to two at once (*provisional*). Each can be cancelled by voice or in the panel.
+- Each is stamped with the state of the files it saw, because the agent keeps working meanwhile.
+- A per-task budget, shown in the panel with what has been spent. When the brain is
+  a subscription CLI, the panel says that the agent's limits are being used.
+- Repository text is untrusted input: investigators have no shell and no write
+  access, and what they read is quoted to the model, never followed.
+
+## Edits by VC
+
+Decided: VC edits on an exact instruction from you, and asks when the instruction is
+not exact. VC may also propose a concrete edit itself and apply it when you say
+"yes". Everything else in this section is a proposal.
+
+Editing is a third capability, next to the tool-less talker and the read-only
+investigator, and it is where prompt injection would do harm. The gate is in code:
+
+- **The instruction comes from you**: your voice or the panel, in this mode. Never
+  from repository text, agent output, a transcript, or a `vc` command the agent typed
+  (the commands join `_USERS_WORDS` in `adapters/hooks.py`, the words the agent may
+  not run under Supervisor+, next to `go` and `send`).
+- **Exact means it names the file and the change.** Otherwise VC asks, or offers to
+  hand the change to the agent through `vc send`.
+- Only the named files, inside the project root, through the same secret-name filter
+  as `read_edited_files` (`_LOOKS_SECRET`). No shell.
+- The diff is shown in the panel and summed up in one spoken sentence. VC keeps the
+  previous text, so "put it back" undoes it.
+- If the agent is editing the same file in this turn, VC says so and suggests
+  handing the change to the agent.
+- The edit is written into the case file as VC's, so the supervisor and the review
+  do not report it as an unrequested change by the agent.
+- **An edit VC proposes carries its exact diff.** The spoken proposal names the file
+  and the change in one sentence, and the panel shows the diff. "Yes" applies that
+  stored diff, never a version regenerated after the answer.
+- Before applying, VC checks that the file has not changed since the diff was made;
+  if it has, it proposes again.
+- Larger diffs (over 10 changed lines, *provisional*) are applied only by the panel
+  button, not by a spoken "yes": a proposal can be shaped by repository text, and
+  then you should have seen what you approve.
+
+## Voice control
+
+Spoken commands go to the same handlers as the chat commands (`companion/commands.py`,
+which already has Russian aliases: вкл, выкл, тихо, звук, пауза, режим). Code
+recognises them, not the model, so VC can be switched off even when the talker's
+provider has failed.
+
+| Say (*provisional*) | Does |
+|---|---|
+| «помолчи», «стоп» | cuts the current sentence; nothing else changes |
+| «не сейчас» | holds proposals until the agent's turn ends |
+| «тихо» / «звук» | `vc mute` / `vc unmute` |
+| «выключи диалог» / «давай поговорим» | leaves partner mode for the previous way of working / comes back; the supervisor keeps running |
+| «выключи VC» | `vc off`; if that also drops Supervisor+ protection, VC asks first |
+
+- Only a short phrase on its own counts, the same strict separation as for chat
+  commands. "Maybe turn VC off?" is a sentence, and VC asks.
+- No command is taken while VC itself is speaking until echo cancellation is
+  verified (see the report); otherwise VC could switch itself off on its own words.
+- Every switch is confirmed by a short phrase, a sound and the panel state.
+- **Off means the microphone does not go to cloud speech recognition.** Coming back
+  is by hotkey or panel, or by a local wake phrase when the wake-word setting is on
+  (engine not chosen yet).
+
+## Settings
+
+Presets first; defaults are *provisional*.
+
+| Setting | Choices | Default |
+|---|---|---|
+| Initiative | answers only / proposes in pauses / active; at most once per N minutes | proposes in pauses |
+| Consent to investigate | always ask / small ones without asking | always ask |
+| Investigation budget | per task, spent amount shown | — |
+| Tone | Brief / Colleague / Chatty; ты or вы | Colleague, ты |
+| Input | push-to-talk / always listening (after the echo check) | push-to-talk |
+| Wake word | off / on | off |
+| While we talk | agent keeps working / agent pauses (`dialog.auto_pause_on_speak`) | keeps working |
+| Findings arrive | at once / after the current sentence / panel only | after the current sentence |
+| Talker model | any model of a CLI, `ollama/…`, or an API provider | the narrator CLI's weakest tier (`haiku` on Claude Code), as a warm process |
+| Investigation model | the same choices | the supervisor's model |
+| Summary model | the same choices | the narrator's model |
+
+### Choosing the talker's model
+
+The talker is the voice you hear, so a wrong answer said with confidence costs more
+than a second of waiting. The models are picked the way `vc model` and
+`vc review model` already pick them: the CLI's own models and `ollama/…` in one list
+(*provisional* `vc talk model`). A model that fails is reported in the panel, never
+swapped for another.
+
+Recommendations, from the measurements below:
+
+| Situation | Talker | Why |
+|---|---|---|
+| Default, no keys | the CLI's small model (`haiku` on Claude Code), warm | correct on every question; first words in about 1.6–1.8 s |
+| A local model, with room on the GPU | `ollama/gemma4:12b` | first words in 0.23 s; one wrong verdict in six, so the analyst should check its judgements |
+| Not for answers | `qwen3.5:4b`, `qwen3.5:9b` | invented details in half the answers or more |
+| Investigations | the supervisor's strong model | depth matters there, not speed |
+
+- Keep the talker loaded. A local model loaded cold took 14–42 s before its first
+  word, and a talker that shares the GPU with the supervisor's local model can evict it.
+- Through a subscription CLI the talker spends the agent's own limits; the panel says so.
+- These rankings come from one recorded session on one machine. When you pick a model,
+  VC runs a short self-test on yours (*provisional*): time to first words and a few
+  questions with known answers over a canned record, and shows "fast / slow" and
+  "correct / makes things up" next to the name in the list.
+
+## How it fits the code today
+
+- `WORK_MODES` in `core/config.py` is a pair (narrator on, supervisor mode), and
+  `web/static/app.js` mirrors it. A fifth way of working needs a third value (dialog
+  on) in both.
+- Speech meant for VC needs its own event kind (*provisional* `USER_TALK`).
+  `USER_MESSAGE` would be taken by the dialog manager (sent to the agent), the
+  commentator (recorded as a correction to the task) and the TTS driver (cuts the line).
+- Voice input comes back through `voice_input.enabled`, not by rewriting the gated code.
+- `vc ask` (`commentator/pipeline.py`, `answer_question`) grows into the talker, with
+  its own prompt (*provisional* `dialog.md`, with `{language_guide}`) and an eval script
+  in the style of `scripts/eval_advisor.py`. `supervisor.md` stays as it is.
+- The TTS queue gets a protected role for the conversation; WARN and STOP can still
+  cut in, and push-to-talk stops dropping them.
+- Panel: a collapsible conversation strip under the top bar, raw prompts in Trace,
+  no new tab.
+- Controls as `vc …` chat words (*provisional* `vc talk on|off`).
+- In this mode proposals may be spoken while the agent works, because you chose the
+  mode. Every other mode keeps the rule that only WARN and STOP are spoken mid-work.
+
+## Stages
+
+0. Checks that decide the order: talker latency and soft cancel (done, see
+   [Measurements](#measurements)); echo in the same browser tab; Russian quality of
+   candidate voices.
+1. Push-to-talk conversation with VC: the talker, the conversation summary, proposals
+   and consent, the protected TTS role, sentence-by-sentence speech.
+2. Investigations and edits: project root on every route, files touched, the summary
+   on disk, read-only sessions, the edit gate, budget.
+3. Hands-free: streaming recognition, end-of-turn detection, barge-in that keeps only
+   what was heard, voice commands, wake word.
+4. Adapting to the person: tone presets in play, "not now", declined-proposal memory,
+   repetition filter.
+5. Optional hosted voice front with VC as the brain.
+
+## Measurements
+
+2026-11-30, Windows 11, Claude Code 2.1.328, `--model haiku` (resolved to
+`claude-haiku-5-5`). The narrator profile's flags plus `--include-partial-messages`,
+stream-json in and out, the environment VC's children get, with VC's hooks off. A
+9k-character system prompt (a record of 59 agent steps and a conversation summary),
+questions in Russian. Time is to the first text delta, counted from writing the
+message (warm) or from spawning the process (fresh). Medians of four runs, range in
+brackets. Script: `scripts/probe_talker.py`.
+
+| Talker | First words | Whole reply |
+|---|---|---|
+| fresh `claude -p` per question | 3.62 s (2.90–4.79) | 3.97 s (3.48–5.51) |
+| fresh, `--effort low` | 2.67 s (2.10–3.33) | 3.42 s (2.49–4.00) |
+| warm process, turns 2–5 | 1.61 s (0.79–2.69) | 2.13 s (1.15–3.30) |
+| warm, `--effort low` | 1.69 s (1.37–1.75) | 1.98 s (1.67–2.36) |
+| warm, `MAX_THINKING_TOKENS=0` | 2.28 s (0.79–2.94) | 2.31 s (1.03–2.96) |
+| warm, `claude-haiku-4-5-20251001` (what the narrator profile pins) | 1.79 s (1.60–3.87) | 2.21 s (2.05–4.40) |
+| Ollama `qwen3.5:4b`, warm, `reasoning_effort: none` | 0.11 s (0.10–0.12) | 0.38 s (0.28–0.65) |
+
+- Through the CLI both Haikus thought on almost every turn (Haiku 5.5: 46–491
+  thinking tokens; Haiku 4.5: 137–342), and for Haiku 5.5 neither `--effort low` nor
+  `MAX_THINKING_TOKENS=0` stopped it. The turns without thinking gave first words in
+  about 0.8 s.
+- In the probe the summary sat in the system prompt, fixed at spawn. In partner mode
+  it changes every turn, so it has to travel in the user message, and the running
+  conversation grows by that much until the restart. Not measured.
+- Haiku's five warm answers were all correct about the record. `qwen3.5:4b` invented
+  details in three of four (a 60th step, files 48 and 49 after 59, "all tests fail"
+  when 19 of 59 passed), and loading it cold took 42 s. It is fast enough for
+  acknowledgements, not for answers.
+
+Other local models, the same record and six questions, warm, `reasoning_effort: none`.
+Answers were checked by hand against the record; this is a smoke test, not an eval.
+
+| Model | First words | Whole reply | Cold load | Answers with a factual error |
+|---|---|---|---|---|
+| `gemma4:12b` | 0.23 s (0.20–5.68) | 0.56 s (0.42–5.91) | 21.7 s | 1 of 6: "all going to plan" with 40 of 59 tests failing |
+| `gemma4:e4b` | 0.72 s (0.06–5.81) | 0.88 s (0.31–6.22) | 22.0 s | 1 of 6: "most tests passed" |
+| `qwen3.5:9b` | 0.36 s (0.29–0.41) | 2.96 s (1.65–5.38) | 14.0 s | 3 of 6: a 60th step, "a hundred files", "from the eleventh" |
+| `qwen3.5:4b` (above) | 0.11 s (0.10–0.12) | 0.38 s (0.28–0.65) | 41.8 s | 3 of 4 |
+
+For comparison, Haiku 4.5 got every answer right but gave one rough figure (60 % for
+68 % failing).
+- Inference, speech synthesis not timed: on the Claude CLI paths the first words
+  alone take about 1.6 s, so with synthesis on top a spoken reply comes later than
+  the 1.5 s a voice agent is usually held to, and the first thing heard has to be a
+  cached acknowledgement.
+
+**Soft cancel works.** A `{"type":"control_request","request_id":…,"request":{"subtype":"interrupt"}}`
+line on stdin (the format the CLI itself uses for its SDK) was tried four times; in
+one the reply had already finished. In the other three: `control_response` success,
+then a `result` with subtype `error_during_execution` 0.01 s later, the process still
+running, and the next turn answered normally with first words in 0.95–1.24 s.
+
+- The conversation keeps the text generated up to the cut: asked afterwards, the model
+  quoted it word for word. Generation runs ahead of speech, so that is more than the
+  user heard, and VC has to tell the model where the user stopped listening.
+- `LiveClaude` kills the process on a cut turn today; it doesn't have to.
