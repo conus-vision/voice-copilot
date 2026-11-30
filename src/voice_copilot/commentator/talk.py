@@ -199,6 +199,17 @@ _VERBS: dict[str, ActionVerb] = {
 }
 
 
+#: What a model writes on a REMEMBER line when it has nothing to keep.
+_NOTHING = re.compile(
+    r"^(?:none|nothing|n/?a|no|нет|ничего|ні|нічого|nada|rien)\b(?:\W+\w+){0,3}\W*$",
+    re.IGNORECASE,
+)
+
+
+def _nothing(text: str) -> bool:
+    return not text.strip(" .-—") or _NOTHING.match(text.strip()) is not None
+
+
 def parse_reply(text: str) -> tuple[str, Action]:
     """(what to say, the action) from the talker's reply. No action means none."""
     found = list(_ACTION.finditer(text))
@@ -213,7 +224,7 @@ def parse_reply(text: str) -> tuple[str, Action]:
                 reason=words[2].strip() if len(words) > 2 else None,
             )
     kept = [m.group(1).strip().strip("`*_").strip() for m in _REMEMBER.finditer(text)]
-    action.remember = next((k for k in kept if k), None)
+    action.remember = next((k for k in kept if k and not _nothing(k)), None)
     speech = _REMEMBER.sub("", _ACTION.sub("", text))
     speech = "\n".join(line.rstrip() for line in speech.splitlines() if line.strip()).strip()
     return speech, action
@@ -354,6 +365,7 @@ _LINES: dict[str, dict[str, str]] = {
         "gone": "Nothing went to the agent: that proposal isn't open any more.",
         "unclear": "I didn't take that as a yes. Shall I tell the agent: “{send}”?",
         "declined": "Put away: “{send}”.",
+        "kept": "Noted for next time: “{send}”.",
     },
     "ru": {
         "sent": "Отправил агенту: «{send}».",
@@ -361,6 +373,7 @@ _LINES: dict[str, dict[str, str]] = {
         "gone": "Агенту ничего не ушло: этого предложения уже нет среди открытых.",
         "unclear": "Я не понял это как «да». Сказать агенту: «{send}»?",
         "declined": "Убрал: «{send}».",
+        "kept": "Запомнил на будущее: «{send}».",
     },
     "uk": {
         "sent": "Надіслав агентові: «{send}».",
@@ -368,6 +381,7 @@ _LINES: dict[str, dict[str, str]] = {
         "gone": "Агентові нічого не пішло: цієї пропозиції вже немає серед відкритих.",
         "unclear": "Я не зрозумів це як «так». Сказати агентові: «{send}»?",
         "declined": "Прибрав: «{send}».",
+        "kept": "Запам'ятав на майбутнє: «{send}».",
     },
     "es": {
         "sent": "Enviado al agente: «{send}».",
@@ -375,6 +389,7 @@ _LINES: dict[str, dict[str, str]] = {
         "gone": "No se envió nada al agente: esa propuesta ya no está abierta.",
         "unclear": "No lo tomé como un sí. ¿Le digo al agente: «{send}»?",
         "declined": "Descartado: «{send}».",
+        "kept": "Anotado para la próxima: «{send}».",
     },
     "fr": {
         "sent": "Envoyé à l'agent : « {send} ».",
@@ -382,12 +397,15 @@ _LINES: dict[str, dict[str, str]] = {
         "gone": "Rien n'est parti vers l'agent : cette proposition n'est plus ouverte.",
         "unclear": "Je ne l'ai pas compris comme un oui. Je dis à l'agent : « {send} » ?",
         "declined": "Écarté : « {send} ».",
+        "kept": "Noté pour la suite : « {send} ».",
     },
 }
 
 
 def code_line(
-    kind: Literal["sent", "ask", "gone", "unclear", "declined"], send: str, language: str
+    kind: Literal["sent", "ask", "gone", "unclear", "declined", "kept"],
+    send: str,
+    language: str,
 ) -> str:
     lines = _LINES.get(language, _LINES["en"])
     # The line ends the sentence itself: a period inside the quotes would make two.

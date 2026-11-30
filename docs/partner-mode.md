@@ -165,10 +165,20 @@ already there is not added again. The user can open the file and edit or delete 
 Next to it, `talk.jsonl` logs every exchange, for looking something up; it is never sent
 to a model whole. No extra model call is made for any of it.
 
+Later sessions hold to the notes, so nothing goes in unseen: every line the talker keeps
+is shown in the chat ("Noted for next time: “…”"), as a declined proposal is. A
+`REMEMBER:` line that says nothing ("none", «ні, нічого нового») keeps nothing.
+
+Limits: plain text in VC's folder; `talk.jsonl` grows without a cap; no notes where the
+session's folder isn't known (the `vc` wrapper, the proxy); a "no" the talker misread
+stays in the notes as declined until the user deletes the line.
+
 In the eval the talker kept the one lasting fact it was told ("no Redis in production,
-don't suggest it"), kept no note on plain questions, and with that line in the notes
-suggested loading the rates once per run instead of a cache, saying why that doesn't
-clash with the cache the user had declined.
+don't suggest it"), kept nothing on plain questions or when the agent's own text asked
+it to remember something, and with the Redis line in the notes suggested loading the
+rates once per run instead of a cache, saying why that doesn't clash with the cache the
+user had declined. Haiku 5.5, 20 turns: 20 in Russian; with Ukrainian as VC's language,
+as on the maintainer's machine, 18, both misses replies too long.
 
 Live, 2026-11-30, through real Claude Code sessions and an isolated companion: told in
 one session that production has no Redis, the talker (Haiku 5.5, 4 s, 252 output
@@ -247,15 +257,19 @@ at once and leaves out each CLI's own prompt and all thinking, so it isn't used 
     $0.028–0.038 on Haiku 4.5. As the talker it scored 18 of 19 (below).
   - **The advisor and the review think less**: `supervisor.notes_effort`, `low` by
     default, passes `--effort low` to the Claude CLI for them; the checkpoint verdicts
-    keep the default. On the same checkpoint the advisor cost $0.017 instead of
-    $0.030 (95 thinking tokens instead of 1,168). On all 23 advisor checkpoints, Opus
-    at `low` got 23 right at 5.7 s a call; at the default, 21 at 9.0 s, the misses two
-    notes on healthy work. The review has no eval of its own.
-  - **Not done: the advisor inside the supervisor's running session.** Measured, its
-    turn cost $0.041 against $0.030 one-shot: the conversation adds the advisor's
-    instructions and message as new cache writes, and the thinking stays the same.
-    The $0.014 quoted earlier came from repeating one identical call, which a real
-    advisor never does.
+    keep the default. On one checkpoint, one call each, the advisor cost $0.017
+    instead of $0.030 (95 thinking tokens instead of 1,168). On all 23 advisor
+    checkpoints, one run each, Opus at `low` got 23 right at 5.7 s a call and at the
+    default 21 at 9.0 s, the misses two notes on healthy work; `plain-fix-with-a-test`
+    has gone both ways between default runs, so read this as "not worse", not better.
+    The review has no eval of its own. To go back: `supervisor.notes_effort` empty.
+  - **Not done: the advisor inside the supervisor's running session**, as first
+    proposed. One call each: in the running session its turn cost $0.041, one-shot
+    $0.039 cold and $0.030 when the prompt's start was already cached. No saving in the
+    form tried, which sent the advisor's whole message; the thinking, most of the
+    price, stays the same. A version that sends only what is new since the last
+    verdict was not tried. The $0.014 quoted earlier came from repeating one identical
+    call, which a real advisor never does.
   - A running talker reads its instructions from the cache. Here each turn started a
     fresh process, because every `claude -p --resume` ends its session and VC closes
     the talker on `SessionEnd`; in an interactive session the process stays.

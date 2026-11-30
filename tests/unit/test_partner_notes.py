@@ -72,7 +72,9 @@ async def test_a_new_session_starts_from_the_notes(
         _Talker("Понял.\nREMEMBER: в проде нет Redis, его не предлагать\nACTION: none"),
         monkeypatch,
     )
-    await first.talk("кстати, у нас в проде нет Redis", "s")
+    reply = await first.talk("кстати, у нас в проде нет Redis", "s")
+    # What later sessions will hold to is shown when it is kept.
+    assert reply.endswith("Запомнил на будущее: «в проде нет Redis, его не предлагать».")
 
     talker = _Talker("Хорошо. ACTION: none")
     later = _commentator(root, talker, monkeypatch)  # another session, or VC restarted

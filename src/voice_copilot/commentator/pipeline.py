@@ -440,7 +440,12 @@ class Commentator:
             raise RuntimeError("the talker's model returned no words")
         conv.record(said, speech)
         if notes is not None:
-            await asyncio.to_thread(self._keep_notes, notes, outcome, action, key, said, speech)
+            kept = await asyncio.to_thread(
+                self._keep_notes, notes, outcome, action, key, said, speech
+            )
+            if kept:
+                # Later sessions hold to the notes: nothing goes in that the user didn't see.
+                extra.append(talk_line("kept", kept, self._language))
         self._count("talk", user_content, reply)
         await self.say_line(speech, session_key=session_id)
         return "\n".join([speech, *extra])
@@ -459,16 +464,19 @@ class Commentator:
         key: str,
         said: str,
         speech: str,
-    ) -> None:
-        """What lasts beyond this session goes into the notes; the exchange, into the log."""
+    ) -> str | None:
+        """What lasts beyond this session goes into the notes; the exchange, into the log.
+        Returns what the talker asked to keep, when it was new."""
         if outcome.send is not None:
             notes.add("sent to the agent", outcome.send.send or "")
         if outcome.declined is not None:
             why = (action.reason or "").strip()
             notes.add("declined", outcome.declined.text + (f" (because: {why})" if why else ""))
-        if action.remember:
-            notes.add("remember", action.remember)
+        kept = (
+            action.remember if action.remember and notes.add("remember", action.remember) else None
+        )
         notes.log(key, said, speech)
+        return kept
 
     def _talker(self) -> tuple[LLMProvider, str | None, str | None]:
         """The talker's LLM, its model, and the CLI it runs through (None for an API one).

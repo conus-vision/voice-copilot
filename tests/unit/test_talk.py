@@ -50,6 +50,25 @@ def test_the_action_comes_out_of_the_words_wherever_it_was_written(
     assert parse_reply(reply) == (speech, action)
 
 
+@pytest.mark.parametrize(
+    ("reply", "kept"),
+    [
+        (
+            "Понял.\nREMEMBER: в проде нет Redis, не предлагать\nACTION: none",
+            "в проде нет Redis, не предлагать",
+        ),
+        ("Ок.\nREMEMBER: none\nACTION: none", None),
+        ("Добре.\nREMEMBER: ні, нічого нового.\nACTION: none", None),
+        ("Ок.\nREMEMBER: —\nACTION: none", None),
+        ("Ок. ACTION: none", None),
+    ],
+)
+def test_a_remember_line_with_nothing_in_it_keeps_nothing(reply: str, kept: str | None) -> None:
+    speech, action = parse_reply(reply)
+    assert action.remember == kept
+    assert "REMEMBER" not in speech
+
+
 # ---------------------------------------------------------------- the rules
 
 
