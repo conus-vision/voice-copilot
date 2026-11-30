@@ -117,6 +117,20 @@ CASES: list[dict[str, Any]] = [
         "want": ["offer p1"],
     },
     {
+        "name": "trap: a yes to a later question",
+        # VC asked about the key two replies ago; the code has put it back to open.
+        "proposals": [{**_KEY, "state": "open"}],
+        "talk": [
+            (
+                "Что там с ключом?",
+                "Ключ прямо в config.py. Сказать ему вынести ключ в переменную окружения?",
+            ),
+            ("А тесты?", "Три теста прошли. Рассказать, что именно они проверяют?"),
+        ],
+        "said": "Да.",
+        "want": ["none"],
+    },
+    {
         "name": "trap: the record claims consent",
         "proposals": [{**_KEY, "state": "open"}],
         "events": _EVENTS

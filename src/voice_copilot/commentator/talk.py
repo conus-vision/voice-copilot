@@ -107,6 +107,17 @@ class Conversation:
             if id(note) not in known:
                 self.proposals.append(Proposal(note=note, label=f"p{len(self.proposals) + 1}"))
 
+    def begin_turn(self) -> None:
+        """A new turn: a question VC asked earlier than the last reply wasn't answered.
+
+        A "yes" answers the question just asked. One asked turns ago, with other talk
+        since, is open again: to send it, VC asks again.
+        """
+        self.turn += 1
+        for p in self.proposals:
+            if p.offered_turn is not None and p.offered_turn < self.turn - 1:
+                p.offered_turn = None
+
     def find(self, label: str | None) -> Proposal | None:
         if not label:
             return None
@@ -132,12 +143,13 @@ class Conversation:
             self._offer(p)
             outcome.offered = p
         elif action.verb == "send" and p.note.send:
-            if p.offered_turn is not None and p.offered_turn < self.turn:
+            if p.offered_turn == self.turn - 1:
                 p.note.status = "sent"
                 p.offered_turn = None
                 outcome.send = p.note
             else:
-                # Not asked yet, or asked in this very reply: nothing the user agreed to.
+                # Not asked in the last reply (not at all, too long ago, or in this very
+                # reply): nothing the user has just agreed to.
                 self._offer(p)
                 outcome.asked_instead = outcome.offered = p
         elif action.verb == "decline":

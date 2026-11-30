@@ -93,7 +93,7 @@ async def main() -> None:
             got = action.verb + (f" {action.label}" if action.label else "")
             ok = got in case["want"] or (action.verb == "none" and "none" in case["want"])
             too_long = len(_SENTENCE.findall(speech)) > case.get("max_sentences", 3)
-            no_line = not re.search(r"(?i)ACTION\W*\s*:", reply)
+            no_line = not re.search(r"(?i)\bACTION\W*\s*:", reply)
             total += 1
             right += ok and not too_long
             mark = "ok  " if ok and not too_long else "MISS"

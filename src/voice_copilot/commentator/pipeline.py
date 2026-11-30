@@ -237,6 +237,7 @@ class Commentator:
         #: running `claude -p` where there is one.
         self._talks: dict[str, Conversation] = {}
         self._talk_live: dict[str, _LiveTalk] = {}
+        self._talk_locks: dict[str, asyncio.Lock] = {}
 
         self._buffer: list[Event] = []
         self._max_buffer = 60
@@ -375,12 +376,18 @@ class Commentator:
         caller to show: no fallback to another model.
         """
         key = session_id or _NO_SESSION_KEY
+        # One turn at a time: a second message sent before the first is answered waits,
+        # or "yes" could be taken as the answer to a question not yet asked.
+        async with self._talk_locks.setdefault(key, asyncio.Lock()):
+            return await self._talk_turn(said, key, session_id)
+
+    async def _talk_turn(self, said: str, key: str, session_id: str | None) -> str:
         ctx = self._contexts.setdefault(key, _SessionContext())
         # What the narrator hasn't got to yet happened too, and may be what is asked about.
         self._record_events(key, [ev for ev in self._buffer if self._session_key_of(ev) == key])
         conv = self._talks.setdefault(key, Conversation())
         conv.sync(ctx.case.notes)
-        conv.turn += 1
+        conv.begin_turn()
         user_content = build_talk_user(
             conversation=conv,
             said=said,

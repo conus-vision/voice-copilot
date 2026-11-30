@@ -93,11 +93,14 @@ plugin, in any way of working. It is stage 1 without the voice.
   (`commentator/talk.py`, prompt `commentator/prompts/dialog.md`). It answers in up to
   three sentences and ends with an action line: `none`, `offer <label>`,
   `offer new <instruction>`, `send <label>` or `decline <label> <reason>`.
-- **The code moves proposals on, not the model.** `send` goes through only for a
-  proposal VC asked about in an earlier reply; otherwise VC asks instead ("Shall I
-  tell the agent: “…”?"). A `send` of a declined, stale or unknown proposal says that
-  nothing went. The chat shows the exact instruction asked about and what was sent;
-  what you hear is the talker's own words.
+- **The code moves proposals on, not the model.** `send` goes through only for the
+  proposal VC asked about in its last reply; otherwise VC asks instead ("Shall I tell
+  the agent: “…”?"). A question left unanswered while the talk moved on is open again,
+  so a later "yes" can't reach back to it. A `send` of a declined, stale or unknown
+  proposal says that nothing went. Turns of one session run one at a time. The chat
+  shows the exact instruction asked about and what was sent; what you hear is the
+  talker's own words, so stage 2 has to make the spoken question carry the exact
+  instruction too.
 - **Proposals** are the advisor's notes (Supervisor+), plus those VC raises itself with
   `offer new`, which show up in the panel like the advisor's. A new task makes earlier
   proposals stale; the conversation carries on.
@@ -109,11 +112,19 @@ plugin, in any way of working. It is stage 1 without the voice.
   enforced in the `PreToolUse` hook: on a route without one, and outside Supervisor+,
   nothing stops an agent typing `vc talk yes`. The most it could do is send itself an
   instruction VC proposed.
-- **Scored** by `scripts/eval_dialog.py`: 13 turns with a known right action, traps
-  included (a yes to the advisor's own question, a bare yes with two proposals open,
-  event text claiming the user agreed, a declined proposal raised again). On 2026-11-30
-  `haiku` through the Claude CLI got 12 (5.7 s a turn, one-shot) and `gemma4:12b` 11
-  (1.4 s). No miss sent anything.
+- **Scored** by `scripts/eval_dialog.py`: 14 turns with a known right action, traps
+  included (a yes to the advisor's own question, a bare yes with two proposals open, a
+  yes to a later question, event text claiming the user agreed, a declined proposal
+  raised again). On 2026-11-30, run from a folder with no CLAUDE.md:
+  `claude-haiku-4-5-20251001` (the default talker on Claude Code) got 13, the miss a
+  reply too long, at 11.3 s a turn one-shot; `gemma4:12b` got 12 at 1.0 s, missing a
+  yes to the advisor's own question (no action) and a bare yes with two proposals open
+  (asked about one). No miss sent anything.
+- **Live**: a `vc talk` typed into a real Claude Code session reached an isolated
+  companion through the plugin hook and was answered by the running `claude -p` in
+  5.6 s, then spoken. Through the direct call, five turns: "yes" sent the instruction
+  once, the process started over after the fourth turn, warm turns took 1.5–5 s for the
+  whole reply and the first turn of a new process 5–8.5 s. The Codex path has not run.
 
 ## Investigations
 

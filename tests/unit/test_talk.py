@@ -79,6 +79,20 @@ def test_sending_what_the_user_was_never_asked_about_asks_instead() -> None:
     assert conv.apply(Action("send", "p1")).send is note
 
 
+def test_a_yes_answers_the_last_question_not_an_older_one() -> None:
+    note = _note()
+    conv = _conv(note)
+    conv.begin_turn()
+    conv.apply(Action("offer", "p1"))
+    conv.begin_turn()  # the user talked about something else
+    conv.apply(Action("none"))
+    conv.begin_turn()
+    assert conv.proposals[0].status == "open"  # no longer shown as waiting for an answer
+    outcome = conv.apply(Action("send", "p1"))
+    assert outcome.send is None and outcome.asked_instead is not None
+    assert note.status == "open"
+
+
 def test_asking_and_sending_in_the_same_reply_sends_nothing() -> None:
     conv = _conv(_note())
     conv.turn = 3
@@ -206,6 +220,25 @@ async def test_the_agent_hears_an_instruction_after_the_users_yes(
     assert [m["text"] for m in sent] == ["Вынеси ключ в переменную окружения."]
     assert "Отправил агенту" in second and note.status == "sent"
     assert "что с ключом?" in talker.prompts[1]  # the last exchanges travel with each turn
+
+
+async def test_turns_of_one_session_wait_for_each_other(monkeypatch: pytest.MonkeyPatch) -> None:
+    order: list[str] = []
+
+    async def talker(_key: str, user_content: str) -> str:
+        said = user_content.rsplit("THE USER SAYS NOW: ", 1)[1].split("\n", 1)[0]
+        order.append(f"start {said}")
+        await asyncio.sleep(0.01)
+        order.append(f"end {said}")
+        return "Хорошо. ACTION: none"
+
+    commentator, _ = _commentator(monkeypatch, _Talker())
+    monkeypatch.setattr(commentator, "_talker_reply", talker)
+    await asyncio.gather(commentator.talk("раз", "s"), commentator.talk("два", "s"))
+    assert order in (
+        ["start раз", "end раз", "start два", "end два"],
+        ["start два", "end два", "start раз", "end раз"],
+    )
 
 
 async def test_a_send_nobody_agreed_to_becomes_a_question(monkeypatch: pytest.MonkeyPatch) -> None:
