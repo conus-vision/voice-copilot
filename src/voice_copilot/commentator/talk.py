@@ -1,0 +1,270 @@
+"""Partner mode's conversation: what the talker is told and what its reply means.
+
+The talker never carries the whole conversation (docs/partner-mode.md). The code keeps
+a short record of what matters, the proposals and what the user decided about them,
+plus the last few exchanges word for word, and builds every turn from that record
+and the session's own.
+
+Proposals are the advisor's notes. Whatever the model writes, only the code moves a
+proposal on, and only one way reaches the agent: VC first puts the exact instruction to
+the user (`offer`), and the user agrees in a later turn (`send`). A "yes" to the
+advisor's question ("is the key in the code on purpose?") is not consent to the
+instruction behind it, and text in the record can't stand in for the user's answer.
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field
+from typing import Literal
+from uuid import uuid4
+
+from voice_copilot.commentator.casefile import Note
+
+#: Exchanges the talker sees word for word; earlier ones live on only as what the code
+#: recorded from them (proposals, decisions).
+RECENT_EXCHANGES = 3
+#: Event lines from the session's record in each turn.
+RECENT_EVENTS = 30
+
+ActionVerb = Literal["none", "offer", "send", "decline"]
+
+
+@dataclass
+class Action:
+    verb: ActionVerb = "none"
+    label: str | None = None
+    reason: str | None = None
+
+
+@dataclass
+class Proposal:
+    """An advisor note as the conversation knows it."""
+
+    note: Note
+    label: str
+    #: The turn in which VC put the note's instruction to the user, while that stands.
+    offered_turn: int | None = None
+    #: Why the user turned it down, in their words.
+    reason: str | None = None
+    #: The task it was raised for is over.
+    stale: bool = False
+
+    @property
+    def status(self) -> str:
+        if self.stale:
+            return "stale"
+        if self.note.status == "sent":
+            return "sent"
+        if self.note.status == "dismissed":
+            return "declined"
+        return "offered" if self.offered_turn is not None else "open"
+
+
+@dataclass
+class Exchange:
+    user: str
+    reply: str
+
+
+@dataclass
+class Outcome:
+    """What the code did with a reply."""
+
+    speech: str
+    action: Action
+    #: The note whose instruction now goes to the agent.
+    send: Note | None = None
+    #: The note the user turned down.
+    declined: Note | None = None
+    #: The model wanted to send what the user hadn't been asked about: VC asks instead.
+    asked_instead: Proposal | None = None
+    #: A proposal VC raised in this reply, not one of the advisor's.
+    created: Note | None = None
+    #: The proposal VC now asks the user about.
+    offered: Proposal | None = None
+
+
+@dataclass
+class Conversation:
+    """One session's conversation with VC."""
+
+    turn: int = 0
+    exchanges: list[Exchange] = field(default_factory=list)
+    #: Exchanges no longer shown word for word.
+    earlier: int = 0
+    proposals: list[Proposal] = field(default_factory=list)
+
+    def sync(self, notes: list[Note]) -> None:
+        """Take in the advisor's notes of the task in hand; those of an earlier task go stale."""
+        current = {id(n) for n in notes}
+        for p in self.proposals:
+            if id(p.note) not in current:
+                p.stale = True
+                p.offered_turn = None
+        known = {id(p.note) for p in self.proposals}
+        for note in notes:
+            if id(note) not in known:
+                self.proposals.append(Proposal(note=note, label=f"p{len(self.proposals) + 1}"))
+
+    def find(self, label: str | None) -> Proposal | None:
+        if not label:
+            return None
+        wanted = label.strip().lower()
+        return next((p for p in self.proposals if p.label == wanted), None)
+
+    def apply(self, action: Action) -> Outcome:
+        """Move proposals on as far as the rules allow, for the turn being answered."""
+        outcome = Outcome(speech="", action=action)
+        if action.verb == "offer" and action.label == "new":
+            instruction = (action.reason or "").strip()
+            if instruction:
+                note = Note(id=uuid4().hex[:12], text=instruction, send=instruction)
+                created = Proposal(note=note, label=f"p{len(self.proposals) + 1}")
+                self.proposals.append(created)
+                self._offer(created)
+                outcome.created, outcome.offered = note, created
+            return outcome
+        p = self.find(action.label)
+        if action.verb == "none" or p is None or p.status not in ("open", "offered"):
+            return outcome
+        if action.verb == "offer" and p.note.send:
+            self._offer(p)
+            outcome.offered = p
+        elif action.verb == "send" and p.note.send:
+            if p.offered_turn is not None and p.offered_turn < self.turn:
+                p.note.status = "sent"
+                p.offered_turn = None
+                outcome.send = p.note
+            else:
+                # Not asked yet, or asked in this very reply: nothing the user agreed to.
+                self._offer(p)
+                outcome.asked_instead = outcome.offered = p
+        elif action.verb == "decline":
+            p.note.status = "dismissed"
+            p.offered_turn = None
+            p.reason = (action.reason or "").strip() or None
+            outcome.declined = p.note
+        return outcome
+
+    def _offer(self, p: Proposal) -> None:
+        # One question at a time: an earlier one the user let pass is open again.
+        for other in self.proposals:
+            if other is not p:
+                other.offered_turn = None
+        p.offered_turn = self.turn
+
+    def record(self, user: str, reply: str) -> None:
+        self.exchanges.append(Exchange(user=user, reply=reply))
+        if len(self.exchanges) > RECENT_EXCHANGES:
+            self.earlier += len(self.exchanges) - RECENT_EXCHANGES
+            self.exchanges = self.exchanges[-RECENT_EXCHANGES:]
+
+
+#: The action, wherever the model put it: models sometimes write it at the end of the
+#: last sentence rather than on a line of its own. Everything after it on that line is
+#: the action's, and none of it may be read aloud.
+_ACTION = re.compile(r"[*_`]*\bACTION[*_`]*\s*:[ \t]*([^\n]*)", re.IGNORECASE)
+_VERBS: dict[str, ActionVerb] = {
+    "none": "none",
+    "offer": "offer",
+    "send": "send",
+    "decline": "decline",
+}
+
+
+def parse_reply(text: str) -> tuple[str, Action]:
+    """(what to say, the action) from the talker's reply. No action means none."""
+    found = list(_ACTION.finditer(text))
+    action = Action()
+    if found:
+        words = found[-1].group(1).strip().strip("`*_").split(maxsplit=2)
+        verb = _VERBS.get(words[0].lower().strip(".,;:")) if words else None
+        if verb is not None:
+            action = Action(
+                verb=verb,
+                label=words[1].strip(".,;:").lower() if len(words) > 1 else None,
+                reason=words[2].strip() if len(words) > 2 else None,
+            )
+    speech = _ACTION.sub("", text)
+    speech = "\n".join(line.rstrip() for line in speech.splitlines() if line.strip()).strip()
+    return speech, action
+
+
+def build_user(
+    *,
+    conversation: Conversation,
+    said: str,
+    task: str | None,
+    progress: str | None,
+    case_file: str | None,
+    summary: str | None,
+    history: list[str],
+    language: str,
+) -> str:
+    """The talker's message for one turn: the session, the proposals, our exchanges, the words."""
+    proposals = [_proposal_line(p) for p in conversation.proposals if p.status != "stale"]
+    talk: list[str] = []
+    if conversation.earlier:
+        talk.append(f"({conversation.earlier} earlier exchanges not shown)")
+    for ex in conversation.exchanges:
+        talk += [f"User: {ex.user}", f"You: {ex.reply}"]
+    parts = [
+        f"THE AGENT'S TASK: {task}" if task else "",
+        f"PROGRESS: {progress}" if progress else "",
+        f"CASE FILE:\n{case_file}" if case_file else "",
+        f"SO FAR: {summary}" if summary else "",
+        "RECENT EVENTS:\n" + ("\n".join(history[-RECENT_EVENTS:]) or "(none yet)"),
+        "PROPOSALS:\n" + ("\n".join(proposals) or "(none)"),
+        "OUR CONVERSATION:\n" + ("\n".join(talk) or "(this is the first thing the user says)"),
+        f"THE USER SAYS NOW: {said}",
+        f"Reply in {language}, then the ACTION line.",
+    ]
+    return "\n\n".join(part for part in parts if part)
+
+
+def _proposal_line(p: Proposal) -> str:
+    state = {
+        "open": "open, not put to the user yet",
+        "offered": "you asked the user whether to send it; waiting for the answer",
+        "sent": "sent to the agent",
+        "declined": f"the user declined it{f': {p.reason}' if p.reason else ''}",
+    }[p.status]
+    send = f" | would tell the agent: {p.note.send}" if p.note.send else " | nothing to send"
+    return f"- {p.label} [{state}] {p.note.text}{send}"
+
+
+#: What the code itself adds to a reply, by language.
+_LINES: dict[str, dict[str, str]] = {
+    "en": {
+        "sent": "Sent to the agent: “{send}”.",
+        "ask": "Shall I tell the agent: “{send}”?",
+        "gone": "Nothing went to the agent: that proposal isn't open any more.",
+    },
+    "ru": {
+        "sent": "Отправил агенту: «{send}».",
+        "ask": "Сказать агенту: «{send}»?",
+        "gone": "Агенту ничего не ушло: этого предложения уже нет среди открытых.",
+    },
+    "uk": {
+        "sent": "Надіслав агентові: «{send}».",
+        "ask": "Сказати агентові: «{send}»?",
+        "gone": "Агентові нічого не пішло: цієї пропозиції вже немає серед відкритих.",
+    },
+    "es": {
+        "sent": "Enviado al agente: «{send}».",
+        "ask": "¿Le digo al agente: «{send}»?",
+        "gone": "No se envió nada al agente: esa propuesta ya no está abierta.",
+    },
+    "fr": {
+        "sent": "Envoyé à l'agent : « {send} ».",
+        "ask": "Je dis à l'agent : « {send} » ?",
+        "gone": "Rien n'est parti vers l'agent : cette proposition n'est plus ouverte.",
+    },
+}
+
+
+def code_line(kind: Literal["sent", "ask", "gone"], send: str, language: str) -> str:
+    lines = _LINES.get(language, _LINES["en"])
+    # The line ends the sentence itself: a period inside the quotes would make two.
+    return lines[kind].format(send=send.strip().rstrip("."))

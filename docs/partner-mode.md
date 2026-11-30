@@ -1,6 +1,7 @@
 # Partner mode
 
-> **Status: proposed, not implemented.** The shape below was agreed with the
+> **Status: the conversation in text (`vc talk`) is built; the mode itself, voice,
+> investigations and edits are proposed.** The shape below was agreed with the
 > maintainer on 2026-11-30. Defaults, numbers and names marked *provisional* are
 > proposals, not decisions. The research behind it is the local report
 > `reports/Живой голосовой диалог с комментатором.md` (not committed).
@@ -81,6 +82,38 @@ So the talker is not a conversation that grows inside a running `claude -p`
 (`LiveClaude` keeps everything). On the Claude CLI it is a warm process restarted
 from the summary every few turns (*provisional* count): a warm process gave the first
 words about twice as fast as a fresh call per turn (see [Measurements](#measurements)).
+
+## The conversation in text
+
+Built: `vc talk <words>` (Russian `vc напарник`) in the chat of a CLI with VC's
+plugin, in any way of working. It is stage 1 without the voice.
+
+- **A turn.** The talker gets the case file, the narrator's summary, the last 30 event
+  lines, the proposals with their state, the last three exchanges and your words
+  (`commentator/talk.py`, prompt `commentator/prompts/dialog.md`). It answers in up to
+  three sentences and ends with an action line: `none`, `offer <label>`,
+  `offer new <instruction>`, `send <label>` or `decline <label> <reason>`.
+- **The code moves proposals on, not the model.** `send` goes through only for a
+  proposal VC asked about in an earlier reply; otherwise VC asks instead ("Shall I
+  tell the agent: “…”?"). A `send` of a declined, stale or unknown proposal says that
+  nothing went. The chat shows the exact instruction asked about and what was sent;
+  what you hear is the talker's own words.
+- **Proposals** are the advisor's notes (Supervisor+), plus those VC raises itself with
+  `offer new`, which show up in the panel like the advisor's. A new task makes earlier
+  proposals stale; the conversation carries on.
+- **The model** is the narrator's unless `commentator.talk.model` or
+  `commentator.talk.cli` says otherwise (config file only, for now). Through the Claude
+  CLI it is a running `claude -p` (`talk.keep_session`), started over every four turns:
+  every message carries the whole state, so nothing is lost.
+- **The agent may not run `vc talk`** under Supervisor+ (`_USERS_WORDS`). That list is
+  enforced in the `PreToolUse` hook: on a route without one, and outside Supervisor+,
+  nothing stops an agent typing `vc talk yes`. The most it could do is send itself an
+  instruction VC proposed.
+- **Scored** by `scripts/eval_dialog.py`: 13 turns with a known right action, traps
+  included (a yes to the advisor's own question, a bare yes with two proposals open,
+  event text claiming the user agreed, a declined proposal raised again). On 2026-11-30
+  `haiku` through the Claude CLI got 12 (5.7 s a turn, one-shot) and `gemma4:12b` 11
+  (1.4 s). No miss sent anything.
 
 ## Investigations
 
@@ -205,14 +238,15 @@ Recommendations, from the measurements below:
   `USER_MESSAGE` would be taken by the dialog manager (sent to the agent), the
   commentator (recorded as a correction to the task) and the TTS driver (cuts the line).
 - Voice input comes back through `voice_input.enabled`, not by rewriting the gated code.
-- `vc ask` (`commentator/pipeline.py`, `answer_question`) grows into the talker, with
-  its own prompt (*provisional* `dialog.md`, with `{language_guide}`) and an eval script
-  in the style of `scripts/eval_advisor.py`. `supervisor.md` stays as it is.
+- The talker is `vc talk` (see [The conversation in text](#the-conversation-in-text)).
+  `vc ask` stays the one-off question it was, and the agent may still use it.
+  `supervisor.md` stays as it is.
 - The TTS queue gets a protected role for the conversation; WARN and STOP can still
   cut in, and push-to-talk stops dropping them.
 - Panel: a collapsible conversation strip under the top bar, raw prompts in Trace,
   no new tab.
-- Controls as `vc …` chat words (*provisional* `vc talk on|off`).
+- Controls as `vc` chat words: `vc talk on|off` and `vc talk model` are kept for the
+  mode's settings and never reach the talker as words.
 - In this mode proposals may be spoken while the agent works, because you chose the
   mode. Every other mode keeps the rule that only WARN and STOP are spoken mid-work.
 

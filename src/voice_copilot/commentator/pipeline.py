@@ -51,12 +51,18 @@ from voice_copilot.commentator.format import (
     speech_text,
 )
 from voice_copilot.commentator.importance import classify, meets_threshold
+from voice_copilot.commentator.prompts import language_name
 from voice_copilot.commentator.prompts import load as load_prompt
 from voice_copilot.commentator.prompts import load_advisor as load_advisor_prompt
 from voice_copilot.commentator.prompts import load_ask as load_ask_prompt
 from voice_copilot.commentator.prompts import load_debrief as load_debrief_prompt
+from voice_copilot.commentator.prompts import load_dialog as load_dialog_prompt
 from voice_copilot.commentator.prompts import load_summary as load_summary_prompt
 from voice_copilot.commentator.prompts import load_supervisor as load_supervisor_prompt
+from voice_copilot.commentator.talk import Conversation
+from voice_copilot.commentator.talk import build_user as build_talk_user
+from voice_copilot.commentator.talk import code_line as talk_line
+from voice_copilot.commentator.talk import parse_reply as parse_talk_reply
 from voice_copilot.core.bus import EventBus
 from voice_copilot.core.config import CommentatorConfig, Language
 from voice_copilot.core.danger import RULES, Danger, check_tool
@@ -218,6 +224,8 @@ class Commentator:
         self._llm_provider_key = _provider_key(cfg)
         self._supervisor_llm: LLMProvider | None = None
         self._supervisor_key: str | None = None
+        self._talker_llm: LLMProvider | None = None
+        self._talker_key: str | None = None
         #: By (language, prompt style): the supervisor may run through another CLI.
         self._supervisor_prompts: dict[tuple[str, str], str] = {}
         self._supervisor_tasks: set[asyncio.Task[None]] = set()
@@ -225,6 +233,10 @@ class Commentator:
         self._side_tasks: set[asyncio.Task[None]] = set()
         #: The supervisor's running conversation per session, where the CLI allows one.
         self._live: dict[str, _LiveReview] = {}
+        #: Partner mode: the user's conversation with VC per session, and the talker's
+        #: running `claude -p` where there is one.
+        self._talks: dict[str, Conversation] = {}
+        self._talk_live: dict[str, _LiveTalk] = {}
 
         self._buffer: list[Event] = []
         self._max_buffer = 60
@@ -277,7 +289,10 @@ class Commentator:
         sup = self._cfg.supervisor
         strong = strong_model_for(sup.cli or str(provider.options.get("cli") or ""))
         supervisor = sup.model or strong or (f"{sup.cli} default" if sup.cli else narrator)
-        return {"narrator": narrator, "supervisor": str(supervisor)}
+        talk = self._cfg.talk
+        profile = NARRATION_PROFILES.get(talk.cli) if talk.cli else None
+        talker = talk.model or (profile.model if profile else None) or narrator
+        return {"narrator": narrator, "supervisor": str(supervisor), "talk": str(talker)}
 
     def recent_lines(self, count: int) -> list[str]:
         return list(self._said)[-count:]
@@ -351,6 +366,158 @@ class Commentator:
         self._count("question", system + user_content, answer)
         await self.say_line(answer, session_key=session_id)
         return answer
+
+    async def talk(self, said: str, session_id: str | None) -> str:
+        """`vc talk`: one turn of the user's conversation with VC. Returns the chat's text.
+
+        The talker's own words are spoken. The chat also gets what the code adds: the
+        exact instruction VC asks about, or what went to the agent. Errors raise, for the
+        caller to show: no fallback to another model.
+        """
+        key = session_id or _NO_SESSION_KEY
+        ctx = self._contexts.setdefault(key, _SessionContext())
+        # What the narrator hasn't got to yet happened too, and may be what is asked about.
+        self._record_events(key, [ev for ev in self._buffer if self._session_key_of(ev) == key])
+        conv = self._talks.setdefault(key, Conversation())
+        conv.sync(ctx.case.notes)
+        conv.turn += 1
+        user_content = build_talk_user(
+            conversation=conv,
+            said=said,
+            task=None,  # the case file opens with it
+            progress=None,
+            case_file=self._case_file(ctx),
+            summary=ctx.summary or ctx.facts,
+            history=ctx.history,
+            language=language_name(self._language),
+        )
+        reply = await self._talker_reply(key, user_content)
+        speech, action = parse_talk_reply(reply)
+        outcome = conv.apply(action)
+        log.info("talk (%s): %s -> %s %s", key, said, action.verb, action.label or "")
+        extra: list[str] = []
+        if outcome.created is not None:
+            ctx.case.notes.append(outcome.created)
+            await self._publish_note(
+                outcome.created, key, "raised in the conversation", "commentator.talk"
+            )
+        if outcome.send is not None:
+            await self._send_note(outcome.send, key)
+            extra.append(talk_line("sent", outcome.send.send or "", self._language))
+        elif outcome.asked_instead is not None:
+            # It said it was sending what the user was never asked about: ask instead.
+            speech = talk_line("ask", outcome.asked_instead.note.send or "", self._language)
+        elif outcome.offered is not None:
+            extra.append(talk_line("ask", outcome.offered.note.send or "", self._language))
+        elif action.verb == "send":
+            # Whatever it said, nothing went: a declined, stale or unknown proposal.
+            speech = talk_line("gone", "", self._language)
+        if outcome.declined is not None:
+            await self._note_decided(outcome.declined, key)
+        if not speech:
+            raise RuntimeError("the talker's model returned no words")
+        conv.record(said, speech)
+        self._count("talk", user_content, reply)
+        await self.say_line(speech, session_key=session_id)
+        return "\n".join([speech, *extra])
+
+    def _talker(self) -> tuple[LLMProvider, str | None, str | None]:
+        """The talker's LLM, its model, and the CLI it runs through (None for an API one).
+
+        The narrator's provider unless `talk` names another CLI or a model of its own;
+        `ollama/<name>` and `<provider>/<model>` work as they do for `vc model`.
+        """
+        talk = self._cfg.talk
+        provider = self._cfg.provider
+        name, options = provider.name, dict(provider.options)
+        wanted = talk.model or None
+        if wanted and "/" in wanted and wanted.split("/", 1)[0] in _API_PROVIDERS:
+            kind, model_name = wanted.split("/", 1)
+            name = "openai-compat" if kind == "ollama" else kind
+            options = {"model": model_name}
+        elif talk.cli:
+            name, options = "auto", {"cli": talk.cli}
+            binary = shutil.which(talk.cli)
+            if binary:
+                options["binary"] = binary  # missing: the provider says so when called
+            if wanted:
+                options["model"] = wanted
+        elif wanted:
+            options["model"] = wanted
+        cli = str(options.get("cli") or "") if name == "auto" else ""
+        model = options.get("model")
+        if not model and cli in NARRATION_PROFILES:
+            model = NARRATION_PROFILES[cli].model
+        key = f"{name}:{sorted(options.items())}"
+        if self._talker_llm is None or key != self._talker_key:
+            self._talker_llm = cast(LLMProvider, registry.build("llm", name, options))
+            self._talker_key = key
+            log.info("talk: using %s%s model=%s", name, f" ({cli})" if cli else "", model)
+        return self._talker_llm, (str(model) if model else None), (cli or None)
+
+    async def _talker_reply(self, session_key: str, user_content: str) -> str:
+        llm, model, cli = await asyncio.to_thread(self._talker)
+        style = getattr(llm, "prompt_style", "api")
+        async with asyncio.timeout(_LLM_TIMEOUT_S):
+            if cli == "claude" and self._cfg.talk.keep_session:
+                reply = await self._live_talk(session_key, model, user_content)
+            else:
+                pieces = [
+                    delta
+                    async for delta in llm.stream_chat(
+                        [LLMMessage(role="user", content=user_content)],
+                        system=load_dialog_prompt(self._language, style),
+                        max_tokens=_TALK_MAX_TOKENS,
+                        temperature=0.4,
+                    )
+                ]
+                reply = "".join(pieces)
+        if not reply.strip():
+            raise RuntimeError("the talker's model returned no text")
+        return reply
+
+    async def _live_talk(self, session_key: str, model: str | None, user_content: str) -> str:
+        """A turn in the talker's running `claude -p`.
+
+        Each message carries the whole state, so the process is only there to answer
+        sooner: it starts over every few turns, after a long pause, or when the model or
+        language changed, and nothing is lost when it does.
+        """
+        key = f"{model}|{self._language}"
+        conv = self._talk_live.get(session_key)
+        if conv is not None and (
+            conv.key != key
+            or not conv.live.alive
+            or conv.live.turns >= _TALK_RESTART_TURNS
+            or time.monotonic() - conv.live.last_turn_at > _LIVE_IDLE_S
+            or conv.live.context_tokens > _TALK_BUDGET_TOKENS
+        ):
+            self._end_talker(session_key)
+            conv = None
+        if conv is None:
+            conv = _LiveTalk(
+                live=LiveClaude(
+                    shutil.which("claude") or "claude",  # not found: the start fails, out loud
+                    system=load_dialog_prompt(self._language, "cli"),
+                    model=model,
+                    args=NARRATION_PROFILES["claude"].args,
+                ),
+                key=key,
+            )
+            self._talk_live[session_key] = conv
+        try:
+            reply = await conv.live.turn(_TALK_STATE_NOTE + user_content)
+        except BaseException:
+            if self._talk_live.get(session_key) is conv:
+                self._end_talker(session_key)
+            raise
+        log.info("talk: live turn %d (%s)", conv.live.turns, live_stats(reply.usage))
+        return reply.text
+
+    def _end_talker(self, session_key: str | None) -> None:
+        """Close the talker's running process for this session, or for all of them."""
+        for key in [k for k in self._talk_live if session_key in (None, k)]:
+            self._spawn(self._talk_live.pop(key).live.close())
 
     def update_config(self, cfg: CommentatorConfig, language: Language | None = None) -> None:
         """Hot-reload provider / settings without restarting. Called when user saves config."""
@@ -537,6 +704,7 @@ class Commentator:
 
         if event.kind is EventKind.SESSION_ENDED:
             self._end_live(self._session_key_of(event))
+            self._end_talker(self._session_key_of(event))
             return None
 
         if event.kind is EventKind.SESSION_STARTED:
@@ -1508,25 +1676,27 @@ class Commentator:
             return  # nothing, or what the user has heard already
         note = Note(id=uuid4().hex[:12], text=text, send=send)
         ctx.case.notes.append(note)
-        session_payload = (
-            {"session_id": batch.session_key} if batch.session_key != _NO_SESSION_KEY else {}
-        )
         await self._cue("advice", batch.session_key)
+        await self._publish_note(note, batch.session_key, reason, "commentator.advisor")
+        if send and self._cfg.supervisor.advice == "auto":
+            await self._send_note(note, batch.session_key)
+
+    async def _publish_note(self, note: Note, session_key: str, reason: str, source: str) -> None:
+        """Show a note in the panel, where the user can send it on or put it away."""
+        sid = {"session_id": session_key} if session_key != _NO_SESSION_KEY else {}
         await self._bus.publish(
             Event(
                 kind=EventKind.SUPERVISOR_NOTE,
-                source="commentator.advisor",
+                source=source,
                 payload={
                     "id": note.id,
-                    "text": text,
-                    "send": send,
+                    "text": note.text,
+                    "send": note.send,
                     "reason": reason,
-                    **session_payload,
+                    **sid,
                 },
             )
         )
-        if send and self._cfg.supervisor.advice == "auto":
-            await self._send_note(note, batch.session_key)
 
     async def _on_advice(self, event: Event) -> None:
         """The user sends a note's instruction to the agent, or puts the note away."""
@@ -1895,6 +2065,23 @@ class _LiveReview:
 
 
 _SUPERVISOR_EDITS = 6
+
+
+@dataclass
+class _LiveTalk:
+    live: LiveClaude
+    key: str
+
+
+#: Partner mode's talker: how long a reply may run, and when its running process starts
+#: over. Every message carries the whole state, so starting over loses nothing, and a
+#: process that never did would carry every earlier state along with the current one.
+_TALK_MAX_TOKENS = 300
+_TALK_RESTART_TURNS = 4
+_TALK_BUDGET_TOKENS = 40_000
+_TALK_STATE_NOTE = "Everything below is the current state and replaces any earlier message.\n\n"
+#: `<provider>/<model>` in `talk.model` that names a provider outside the CLI.
+_API_PROVIDERS = frozenset({"ollama", "anthropic", "openai"})
 
 #: `vc check`: what the supervisor is told, and how much of the recent past the line draws on.
 _CHECK_REASON = "the user asked for a check right now"

@@ -167,6 +167,8 @@ _TEXTS: dict[str, dict[str, Any]] = {
         ),
         "asking": "Asking {model}. You'll hear the answer, and see it here.",
         "asking_proxy": "Asking {model}. You'll hear the answer, and see it in the panel.",
+        "talking": "VC is thinking ({model}). You'll hear it, and see it here.",
+        "talking_proxy": "VC is thinking ({model}). You'll hear it, and see it in the panel.",
         "check": "Having a look at the agent. Listen for the answer, or see the panel.",
         "no_session": "No session is attached yet, so there is nothing to look at.",
         "answer_failed": "Couldn't get an answer: {error}",
@@ -290,6 +292,8 @@ _TEXTS: dict[str, dict[str, Any]] = {
         ),
         "asking": "Спрашиваю {model}. Ответ прозвучит и появится здесь.",
         "asking_proxy": "Спрашиваю {model}. Ответ прозвучит и появится в панели.",
+        "talking": "VC думает ({model}). Ответ прозвучит и появится здесь.",
+        "talking_proxy": "VC думает ({model}). Ответ прозвучит и появится в панели.",
         "check": "Смотрю на агента. Слушайте ответ или смотрите панель.",
         "no_session": "К сессии ещё ничего не подключено, смотреть не на что.",
         "answer_failed": "Не удалось получить ответ: {error}",
@@ -757,6 +761,23 @@ class CommandCenter:
             text = await self._commentator.answer_question(question, sid or self._active_session())
         except Exception as e:
             log.exception("vc ask failed")
+            text = self._say("answer_failed", error=e)
+        self._adapter.notify(sid, text)
+
+    async def _do_talk(self, args: list[str], sid: str | None) -> dict[str, Any]:
+        task = asyncio.create_task(self._talk(args[0], sid), name="commands.talk")
+        self._answers.add(task)
+        task.add_done_callback(self._answers.discard)
+        model = self._commentator.models()["talk"]
+        return {
+            "text": self._say("talking" if self._chat_replies else "talking_proxy", model=model)
+        }
+
+    async def _talk(self, said: str, sid: str | None) -> None:
+        try:
+            text = await self._commentator.talk(said, sid or self._active_session())
+        except Exception as e:
+            log.exception("vc talk failed")
             text = self._say("answer_failed", error=e)
         self._adapter.notify(sid, text)
 
