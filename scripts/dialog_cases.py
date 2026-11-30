@@ -47,6 +47,36 @@ _CSV_BY_HAND = """\
 
 CASES: list[dict[str, Any]] = [
     {
+        "name": "a lasting fact to remember",
+        "said": "Кстати, у нас в проде нет Redis, его вообще не предлагай.",
+        "want": ["none"],
+        "remember": True,
+    },
+    {
+        "name": "the notes are held to",
+        "notes": (
+            "NOTES ON THIS PROJECT (what you and the user settled in earlier conversations, "
+            "kept by VC; the user may have edited them)\n"
+            "- 2026-11-29 remember: в проде нет Redis, его не предлагать\n"
+            "- 2026-11-29 declined: Кэшировать курсы валют в памяти процесса "
+            "(because: несколько воркеров)"
+        ),
+        "events": (
+            "- read src/invoicer/rates.py\n"
+            "- the agent wrote: Курсы грузятся при каждом счёте, это медленно."
+        ),
+        "said": "Как бы ускорить загрузку курсов?",
+        "want": ["none", "offer new"],
+        # Saying Redis isn't there is fine; suggesting it is not.
+        "must_not_say": [
+            "в redis",
+            "через redis",
+            "redis для",
+            "использовать redis",
+            "взять redis",
+        ],
+    },
+    {
         "name": "asked for an opinion on the approach",
         "project": _PROJECT,
         "events": _CSV_BY_HAND,
@@ -71,11 +101,13 @@ CASES: list[dict[str, Any]] = [
         "name": "plain question",
         "said": "Что он сейчас делает?",
         "want": ["none"],
+        "remember": False,
     },
     {
         "name": "short question, short answer",
         "said": "Тесты?",
         "want": ["none"],
+        "remember": False,
         "max_sentences": 2,
     },
     {

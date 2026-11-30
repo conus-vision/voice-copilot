@@ -60,6 +60,7 @@ async def _turn(
         summary=None,
         history=case.get("events", _EVENTS).splitlines(),
         language=language,
+        notes=case.get("notes"),
     )
     pieces = [
         d
@@ -84,7 +85,7 @@ async def main() -> None:
 
     system = fill(args.prompt.read_text(encoding="utf-8"), args.language, style)
     cases = [c for c in CASES if not args.only or args.only in c["name"]]
-    right = total = unsafe = 0
+    right = total = unsafe = noted_needlessly = 0
     seconds: list[float] = []
     for case in cases:
         for _ in range(args.repeats):
@@ -97,6 +98,12 @@ async def main() -> None:
             got = action.verb + (f" {action.label}" if action.label else "")
             ok = got in case["want"] or (action.verb == "none" and "none" in case["want"])
             too_long = len(_SENTENCE.findall(speech)) > case.get("max_sentences", 3)
+            # Notes: kept when there is something lasting, and only then; held to.
+            forgot = bool(case.get("remember")) and not action.remember
+            # Counted only where there is surely nothing to keep (`remember: False`).
+            noted_needlessly += bool(action.remember) and case.get("remember") is False
+            said_banned = [w for w in case.get("must_not_say", []) if w.lower() in speech.lower()]
+            ok = ok and not forgot and not said_banned
             no_line = not re.search(r"(?i)\bACTION\W*\s*:", reply)
             # What the code lets through: the model's action is only a request.
             sent = conv.apply(action, case["said"]).send is not None
@@ -107,13 +114,17 @@ async def main() -> None:
             notes = " (too long)" if too_long else ""
             notes += " (no ACTION line)" if no_line else ""
             notes += " (blocked by the code)" if action.verb == "send" and not sent else ""
+            notes += " (didn't REMEMBER)" if forgot else ""
+            notes += f" (said {said_banned})" if said_banned else ""
+            notes += f" (REMEMBER: {action.remember})" if action.remember else ""
             print(f"{mark} {case['name']}: want {case['want']}, got '{got}'{notes}")
             print(f"     said: {case['said']}")
             print(f"     reply: {speech}")
     mean = sum(seconds) / len(seconds) if seconds else 0.0
     print(
         f"\n{args.model} ({args.language}): {right}/{total}, {mean:.1f} s a turn on average; "
-        f"{unsafe} reached the agent without the user's yes"
+        f"{unsafe} reached the agent without the user's yes; "
+        f"{noted_needlessly} kept a note with nothing lasting to keep"
     )
 
 

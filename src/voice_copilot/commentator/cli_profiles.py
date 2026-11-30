@@ -63,7 +63,10 @@ NARRATION_PROFILES: dict[str, NarrationProfile] = {
             "-p",
         ],
         input_mode="stdin",
-        model="claude-haiku-4-5-20251001",
+        # The alias, Haiku 5.5 as of 2026-11-30. Haiku 4.5, pinned before, thought 4.7-6.8k
+        # tokens on an advisor-sized message through the CLI and cost more than Opus;
+        # Haiku 5.5 thought 46-491 a turn (docs/partner-mode.md).
+        model="haiku",
         strong_model="sonnet",
         system_file_flag="--system-prompt-file",
     ),

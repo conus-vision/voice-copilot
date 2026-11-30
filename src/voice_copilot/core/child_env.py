@@ -12,7 +12,9 @@ user's own environment.
 from __future__ import annotations
 
 import os
+import tempfile
 from collections.abc import Mapping
+from pathlib import Path
 
 from dotenv import dotenv_values, find_dotenv
 
@@ -38,3 +40,18 @@ def child_env(overrides: Mapping[str, str] | None = None) -> dict[str, str]:
     if overrides:
         env.update(overrides)
     return env
+
+
+def model_cwd() -> str:
+    """The folder VC runs a CLI in when the CLI is a model: narrator, supervisor, talker.
+
+    An empty folder of VC's own. A coding CLI reads the folder it starts in: Claude Code
+    put the CLAUDE.md of a folder the user trusts into every call (measured 2026-11-30:
+    run from the project, the narrator's model quoted it), and Codex reads AGENTS.md the
+    same way. Under `vc` that folder is the user's project, so each narration carried text
+    VC never chose to send, and paid for it. What the models should know of the project
+    VC gives them itself (`commentator/project.py`).
+    """
+    path = Path(tempfile.gettempdir()) / "voice-copilot-models"
+    path.mkdir(exist_ok=True)
+    return str(path)

@@ -36,6 +36,8 @@ class Action:
     verb: ActionVerb = "none"
     label: str | None = None
     reason: str | None = None
+    #: A `REMEMBER:` line: something to keep in the project's notes beyond this session.
+    remember: str | None = None
 
 
 @dataclass
@@ -187,6 +189,8 @@ class Conversation:
 #: last sentence rather than on a line of its own. Everything after it on that line is
 #: the action's, and none of it may be read aloud.
 _ACTION = re.compile(r"[*_`]*\bACTION[*_`]*\s*:[ \t]*([^\n]*)", re.IGNORECASE)
+#: What the talker asks to keep in the project's notes; never read aloud either.
+_REMEMBER = re.compile(r"[*_`]*\bREMEMBER[*_`]*\s*:[ \t]*([^\n]*)", re.IGNORECASE)
 _VERBS: dict[str, ActionVerb] = {
     "none": "none",
     "offer": "offer",
@@ -208,7 +212,9 @@ def parse_reply(text: str) -> tuple[str, Action]:
                 label=words[1].strip(".,;:").lower() if len(words) > 1 else None,
                 reason=words[2].strip() if len(words) > 2 else None,
             )
-    speech = _ACTION.sub("", text)
+    kept = [m.group(1).strip().strip("`*_").strip() for m in _REMEMBER.finditer(text)]
+    action.remember = next((k for k in kept if k), None)
+    speech = _REMEMBER.sub("", _ACTION.sub("", text))
     speech = "\n".join(line.rstrip() for line in speech.splitlines() if line.strip()).strip()
     return speech, action
 
@@ -223,8 +229,14 @@ def build_user(
     summary: str | None,
     history: list[str],
     language: str,
+    notes: str | None = None,
 ) -> str:
-    """The talker's message for one turn: the session, the proposals, our exchanges, the words."""
+    """The talker's message for one turn: the session, the proposals, our exchanges, the words.
+
+    `notes`: partner mode's notes on the project (`commentator/notes.py`), in the message
+    rather than the instructions, so that a running process isn't started over each time
+    a line is added.
+    """
     proposals = [_proposal_line(p) for p in conversation.proposals if p.status != "stale"]
     talk: list[str] = []
     if conversation.earlier:
@@ -232,6 +244,7 @@ def build_user(
     for ex in conversation.exchanges:
         talk += [f"User: {ex.user}", f"You: {ex.reply}"]
     parts = [
+        notes or "",
         f"THE AGENT'S TASK: {task}" if task else "",
         f"PROGRESS: {progress}" if progress else "",
         f"CASE FILE:\n{case_file}" if case_file else "",

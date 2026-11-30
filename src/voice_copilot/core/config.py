@@ -221,7 +221,7 @@ class TalkConfig(BaseModel):
 
 class CommentatorConfig(BaseModel):
     provider: ProviderConfig = ProviderConfig(
-        name="anthropic", options={"model": "claude-haiku-4-5-20251001"}
+        name="anthropic", options={"model": "claude-haiku-5-5"}
     )
     mode: Literal["auto", "api"] = "auto"
     per_cli: dict[str, CommentatorCliOverride] = Field(default_factory=dict)

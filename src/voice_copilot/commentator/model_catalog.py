@@ -50,7 +50,7 @@ class ModelTiers:
 #: Static tiers for CLIs without a readable catalog. `opus` rather than the
 #: narration profile's `sonnet`: the auto-tier checkbox asks for the strongest.
 _STATIC_TIERS: dict[str, tuple[str, str]] = {
-    "claude": ("claude-haiku-4-5-20251001", "opus"),
+    "claude": ("haiku", "opus"),
 }
 
 #: Codex catalog entries that are not general-purpose models.

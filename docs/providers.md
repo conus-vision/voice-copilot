@@ -71,7 +71,7 @@ The commentator has two modes (`commentator.mode`):
 | Name             | Install   | Notes                                                              |
 | ---              | ---       | ---                                                                |
 | `auto`           | default   | Reuses the launched CLI (Claude Code, Codex, Copilot CLI, …). No key. |
-| `anthropic`      | default   | `ANTHROPIC_API_KEY`. Default: `claude-haiku-4-5-20251001`.         |
+| `anthropic`      | default   | `ANTHROPIC_API_KEY`. Default: `claude-haiku-5-5`.         |
 | `openai`         | default   | `OPENAI_API_KEY`. Default: `gpt-4o-mini`.                          |
 | `openai-compat`  | default   | Any OpenAI-shaped server at `OPENAI_COMPAT_BASE_URL` (Ollama, LM Studio; default `http://127.0.0.1:11434/v1`). Optional `OPENAI_COMPAT_API_KEY`. Default model: `llama3.1`. Pick a non-reasoning model — reasoning models put the text in `reasoning` and leave `content` empty. |
 | `github-copilot` | default   | Copilot's OpenAI-compatible endpoint. Token from `GITHUB_COPILOT_TOKEN` (keychain or env), `gh auth token`, or the local Copilot `hosts.json`. Default: `gpt-4.1-mini`. |

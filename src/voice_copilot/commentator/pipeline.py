@@ -51,6 +51,7 @@ from voice_copilot.commentator.format import (
     speech_text,
 )
 from voice_copilot.commentator.importance import classify, meets_threshold
+from voice_copilot.commentator.notes import ProjectNotes
 from voice_copilot.commentator.project import project_overview
 from voice_copilot.commentator.prompts import language_name
 from voice_copilot.commentator.prompts import load as load_prompt
@@ -60,7 +61,9 @@ from voice_copilot.commentator.prompts import load_debrief as load_debrief_promp
 from voice_copilot.commentator.prompts import load_dialog as load_dialog_prompt
 from voice_copilot.commentator.prompts import load_summary as load_summary_prompt
 from voice_copilot.commentator.prompts import load_supervisor as load_supervisor_prompt
+from voice_copilot.commentator.talk import Action as TalkAction
 from voice_copilot.commentator.talk import Conversation
+from voice_copilot.commentator.talk import Outcome as TalkOutcome
 from voice_copilot.commentator.talk import build_user as build_talk_user
 from voice_copilot.commentator.talk import code_line as talk_line
 from voice_copilot.commentator.talk import parse_reply as parse_talk_reply
@@ -391,6 +394,8 @@ class Commentator:
         conv = self._talks.setdefault(key, Conversation())
         conv.sync(ctx.case.notes)
         conv.begin_turn()
+        notes = self._project_notes(ctx)
+        notes_text = await asyncio.to_thread(notes.read) if notes else None
         user_content = build_talk_user(
             conversation=conv,
             said=said,
@@ -400,6 +405,7 @@ class Commentator:
             summary=ctx.summary or ctx.facts,
             history=ctx.history,
             language=language_name(self._language),
+            notes=notes_text,
         )
         reply = await self._talker_reply(key, user_content, await self._project_overview(ctx))
         speech, action = parse_talk_reply(reply)
@@ -431,9 +437,36 @@ class Commentator:
         if not speech:
             raise RuntimeError("the talker's model returned no words")
         conv.record(said, speech)
+        if notes is not None:
+            await asyncio.to_thread(self._keep_notes, notes, outcome, action, key, said, speech)
         self._count("talk", user_content, reply)
         await self.say_line(speech, session_key=session_id)
         return "\n".join([speech, *extra])
+
+    def _project_notes(self, ctx: _SessionContext) -> ProjectNotes | None:
+        """Partner mode's notes on this session's project, or None: off, or no known folder."""
+        if not self._cfg.talk.enabled or not ctx.cwd:
+            return None
+        return ProjectNotes(ctx.cwd)
+
+    @staticmethod
+    def _keep_notes(
+        notes: ProjectNotes,
+        outcome: TalkOutcome,
+        action: TalkAction,
+        key: str,
+        said: str,
+        speech: str,
+    ) -> None:
+        """What lasts beyond this session goes into the notes; the exchange, into the log."""
+        if outcome.send is not None:
+            notes.add("sent to the agent", outcome.send.send or "")
+        if outcome.declined is not None:
+            why = (action.reason or "").strip()
+            notes.add("declined", outcome.declined.text + (f" (because: {why})" if why else ""))
+        if action.remember:
+            notes.add("remember", action.remember)
+        notes.log(key, said, speech)
 
     def _talker(self) -> tuple[LLMProvider, str | None, str | None]:
         """The talker's LLM, its model, and the CLI it runs through (None for an API one).
