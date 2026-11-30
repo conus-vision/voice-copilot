@@ -164,6 +164,42 @@ there is no overview.
   case about payment idempotency instead of the helper already in the project: the
   overview turns general advice into advice about this project.
 
+## What it costs next to the agent
+
+One real task, 2026-11-30, on the invoicer test bed through an isolated companion:
+Claude Code with `--model sonnet` fixed two failing tests in 12 turns and 24 s. VC ran
+Supervisor+ with the narrator and partner mode on, models picked by `auto_tier_models`
+(narrator Haiku 4.5, supervisor Opus).
+
+| Who | Calls | Input tokens | Output tokens | How known |
+|---|---|---|---|---|
+| The agent | 12 turns | 208,661 (189,505 read from cache, 19,144 written) | 1,760 | its own `--output-format json` |
+| Supervisor checkpoint | 1, running session | 4,405 (940 read, 3,463 written) | 197 | VC's log |
+| Narrator, summary, advisor, review | 5 one-shot | ≈ 5,600 of text, plus each CLI's own prompt (≈ 2,600 with tools off, per `cli_profiles.py`) | ≈ 300 of text | `vc cost`, an estimate |
+| Two `vc talk` turns, asked after the work | 2 | 4,513 and 4,601 written | 1,787 and 1,104 | VC's log |
+
+- **In tokens VC used about a tenth of what the agent did** on this task, before any
+  question was asked. The share is larger in money, because the advisor, the review
+  and the checkpoint ran on Opus and one-shot calls write their whole prompt to the
+  cache each time.
+- **Most of that is fixed per task**: the advisor (at most two calls), the review, the
+  first checkpoint. On a 24-second task they weigh most; on a long one the agent's
+  cost grows with every step, which re-reads its whole context, while VC adds only
+  checkpoints that read their conversation from the cache.
+- **A question costs about 4.5k tokens in and 1–2k out.** The output is mostly
+  thinking: the replies were two or three sentences, and through the CLI Haiku's
+  thinking could not be switched off (see [Measurements](#measurements)). This is the
+  first thing to cut: a provider where thinking can be off, or a running process that
+  reads its instructions from the cache. Here each turn started a fresh process,
+  because every `claude -p --resume` ends its session and VC closes the talker on
+  `SessionEnd`; in an interactive session the process stays.
+- Nothing runs for partner mode unless the user switches it on and talks. The
+  overview is built by code.
+- Speech: during this run edge-tts returned no audio for about half the Russian lines
+  (`NoAudioReceived`), the same sentence failing and then passing a minute later,
+  while English worked. It looks like the service, not VC; VC reports it and doesn't
+  retry, by design.
+
 ## Investigations
 
 | Brain | How |
