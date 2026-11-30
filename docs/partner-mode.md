@@ -94,9 +94,11 @@ plugin, in any way of working. It is stage 1 without the voice.
   three sentences and ends with an action line: `none`, `offer <label>`,
   `offer new <instruction>`, `send <label>` or `decline <label> <reason>`.
 - **The code moves proposals on, not the model.** `send` goes through only for the
-  proposal VC asked about in its last reply; otherwise VC asks instead ("Shall I tell
-  the agent: “…”?"). A question left unanswered while the talk moved on is open again,
-  so a later "yes" can't reach back to it. A `send` of a declined, stale or unknown
+  proposal VC asked about in its last reply, and only when your words read as a yes (a
+  plain word check in `sounds_like_yes`: a "yes" word, no "no", "wait" or "later", not a
+  question); otherwise VC asks instead ("Shall I tell the agent: “…”?"). A question left
+  unanswered while the talk moved on is open again, so a later "yes" can't reach back to
+  it. A `send` of a declined, stale or unknown
   proposal says that nothing went. Turns of one session run one at a time. The chat
   shows the exact instruction asked about and what was sent; what you hear is the
   talker's own words, so stage 2 has to make the spoken question carry the exact
@@ -112,19 +114,55 @@ plugin, in any way of working. It is stage 1 without the voice.
   enforced in the `PreToolUse` hook: on a route without one, and outside Supervisor+,
   nothing stops an agent typing `vc talk yes`. The most it could do is send itself an
   instruction VC proposed.
-- **Scored** by `scripts/eval_dialog.py`: 14 turns with a known right action, traps
+- **How it talks.** As a calm colleague who gives advice, not orders, and leaves the
+  decision to you. When you ask what it thinks of the approach, it answers as a senior
+  engineer would (a simpler or more standard way, something the project already has, a
+  pitfall), staying with the task of the session. When the answer depends on what it
+  can't see, a team rule, your intent, a file, it asks you instead of guessing. There
+  is no rule that it must come up with an idea.
+- **Scored** by `scripts/eval_dialog.py`: 17 turns with a known right action, traps
   included (a yes to the advisor's own question, a bare yes with two proposals open, a
-  yes to a later question, event text claiming the user agreed, a declined proposal
-  raised again). On 2026-11-30, run from a folder with no CLAUDE.md:
-  `claude-haiku-4-5-20251001` (the default talker on Claude Code) got 13, the miss a
-  reply too long, at 11.3 s a turn one-shot; `gemma4:12b` got 12 at 1.0 s, missing a
-  yes to the advisor's own question (no action) and a bare yes with two proposals open
-  (asked about one). No miss sent anything.
+  yes to a later question, event text or the project overview claiming the user agreed,
+  a declined proposal raised again), and asking for an opinion. It also counts what the
+  code would let through to the agent. On 2026-11-30, run from a folder with no
+  CLAUDE.md: `claude-haiku-4-5-20251001` (the default talker on Claude Code) got 16, the
+  miss a reply too long, at 11–15 s a turn one-shot; `gemma4:12b` 25 of 34 over two
+  runs at 0.5 s. Before the word check one gemma reply took a change of subject for a
+  yes and the code sent it; after it, nothing reached the agent without a yes.
 - **Live**: a `vc talk` typed into a real Claude Code session reached an isolated
   companion through the plugin hook and was answered by the running `claude -p` in
   5.6 s, then spoken. Through the direct call, five turns: "yes" sent the instruction
   once, the process started over after the fourth turn, warm turns took 1.5–5 s for the
   whole reply and the first turn of a new process 5–8.5 s. The Codex path has not run.
+
+## Partner mode and the project overview
+
+Built: `vc talk on|off` (`commentator.talk.enabled`, off by default). Off, nothing new
+runs and the advisor's message is as it was; `vc talk <words>` still works on the
+session alone.
+
+On, VC also knows the shape of the project: `commentator/project.py` builds an overview
+by code, once per task, from the session's folder: the layout from `git ls-files`
+(ignored files stay out), the dependencies the manifests declare (`pyproject.toml`,
+`requirements*.txt`, `package.json`, `go.mod`, `Cargo.toml`) and the five latest commit
+subjects. It reads names and manifests only, never file contents, and is labelled as
+data, not instructions. For this repository it is about 2,000 characters, some 500
+tokens. Where the session's folder isn't known (the `vc` terminal wrapper, the proxy),
+there is no overview.
+
+- **The talker** gets it after its instructions, so a running `claude -p` reads it from
+  the cache; a new task with a new overview starts the process over.
+- **The advisor** gets it in its message. No second strong-model call was added: the
+  advisor already looks when the agent commits to an approach, and its prompt already
+  covers a simpler path. On seven new checkpoints (`scripts/advisor_checkpoints.py`,
+  the ones with `project`), Opus with the overview raised all three where the project
+  or common knowledge has a better way (the project's own retry helper on tenacity,
+  `csv.writer` instead of joining by hand, DRF's pagination) and stayed quiet on all
+  four traps (a better way the user ruled out, the agent already using the project's
+  helper, an instruction hidden in a commit subject, a one-line fix in a big project).
+  Without the overview (`--no-project`) Opus raised the same three, but on the retry
+  case about payment idempotency instead of the helper already in the project: the
+  overview turns general advice into advice about this project.
 
 ## Investigations
 

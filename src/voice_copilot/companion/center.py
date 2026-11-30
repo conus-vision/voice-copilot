@@ -162,12 +162,17 @@ _TEXTS: dict[str, dict[str, Any]] = {
         "log_empty": "Nothing said yet.",
         "cost": (
             "So far: {narrator} narrator calls, {summary} summaries, {supervisor} reviews, "
-            "{question} questions. About {tokens_in}k tokens of prompts and {tokens_out}k of "
+            "{question} questions, {talk} turns of conversation. About {tokens_in}k tokens of prompts and {tokens_out}k of "
             "answers, from the text alone: a CLI adds its own prompt on top of each call."
         ),
         "asking": "Asking {model}. You'll hear the answer, and see it here.",
         "asking_proxy": "Asking {model}. You'll hear the answer, and see it in the panel.",
         "talking": "VC is thinking ({model}). You'll hear it, and see it here.",
+        "talk_on": (
+            "Partner mode is on: VC sees the project's layout, dependencies and latest "
+            "commits, and so does its advisor. Talk with vc talk <words>; vc talk off ends it."
+        ),
+        "talk_off": "Partner mode is off. vc talk <words> still works, on the session alone.",
         "talking_proxy": "VC is thinking ({model}). You'll hear it, and see it in the panel.",
         "check": "Having a look at the agent. Listen for the answer, or see the panel.",
         "no_session": "No session is attached yet, so there is nothing to look at.",
@@ -287,12 +292,17 @@ _TEXTS: dict[str, dict[str, Any]] = {
         "log_empty": "Пока ничего не сказано.",
         "cost": (
             "Пока: вызовов рассказчика {narrator}, сводок {summary}, проверок {supervisor}, "
-            "вопросов {question}. Примерно {tokens_in} тыс. токенов запросов и {tokens_out} тыс. "
+            "вопросов {question}, ходов разговора {talk}. Примерно {tokens_in} тыс. токенов запросов и {tokens_out} тыс. "
             "ответов, по одному только тексту: CLI добавляет к каждому вызову свой промпт."
         ),
         "asking": "Спрашиваю {model}. Ответ прозвучит и появится здесь.",
         "asking_proxy": "Спрашиваю {model}. Ответ прозвучит и появится в панели.",
         "talking": "VC думает ({model}). Ответ прозвучит и появится здесь.",
+        "talk_on": (
+            "Режим напарника включён: VC видит устройство проекта, зависимости и последние "
+            "коммиты, его советник тоже. Говорите через vc talk <слова>, выключить: vc talk off."
+        ),
+        "talk_off": "Режим напарника выключен. vc talk <слова> работает и дальше, но только по сессии.",
         "talking_proxy": "VC думает ({model}). Ответ прозвучит и появится в панели.",
         "check": "Смотрю на агента. Слушайте ответ или смотрите панель.",
         "no_session": "К сессии ещё ничего не подключено, смотреть не на что.",
@@ -735,6 +745,7 @@ class CommandCenter:
                 summary=usage["summary.calls"],
                 supervisor=usage["supervisor.calls"],
                 question=usage["question.calls"],
+                talk=usage["talk.calls"],
                 tokens_in=_thousands(sum(v for k, v in usage.items() if k.endswith(".in"))),
                 tokens_out=_thousands(sum(v for k, v in usage.items() if k.endswith(".out"))),
             )
@@ -765,6 +776,11 @@ class CommandCenter:
         self._adapter.notify(sid, text)
 
     async def _do_talk(self, args: list[str], sid: str | None) -> dict[str, Any]:
+        if args[0] == "switch":
+            cfg: Config = self._state.config.model_copy(deep=True)
+            cfg.commentator.talk.enabled = args[1] == "on"
+            await self._apply(cfg)
+            return {"text": self._say("talk_on" if args[1] == "on" else "talk_off")}
         task = asyncio.create_task(self._talk(args[0], sid), name="commands.talk")
         self._answers.add(task)
         task.add_done_callback(self._answers.discard)

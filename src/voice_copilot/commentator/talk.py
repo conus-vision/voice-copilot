@@ -1,3 +1,4 @@
+# ruff: noqa: RUF001 - Russian and Ukrainian words for yes and no.
 """Partner mode's conversation: what the talker is told and what its reply means.
 
 The talker never carries the whole conversation (docs/partner-mode.md). The code keeps
@@ -124,8 +125,13 @@ class Conversation:
         wanted = label.strip().lower()
         return next((p for p in self.proposals if p.label == wanted), None)
 
-    def apply(self, action: Action) -> Outcome:
-        """Move proposals on as far as the rules allow, for the turn being answered."""
+    def apply(self, action: Action, said: str | None = None, language: str = "en") -> Outcome:
+        """Move proposals on as far as the rules allow, for the turn being answered.
+
+        `said` is what the user said this turn: a send needs it to read as a yes, so a
+        model that takes a change of subject for consent sends nothing. None skips that
+        check (tests of the turn rule alone).
+        """
         outcome = Outcome(speech="", action=action)
         if action.verb == "offer" and action.label == "new":
             instruction = (action.reason or "").strip()
@@ -143,13 +149,15 @@ class Conversation:
             self._offer(p)
             outcome.offered = p
         elif action.verb == "send" and p.note.send:
-            if p.offered_turn == self.turn - 1:
+            if p.offered_turn == self.turn - 1 and (
+                said is None or sounds_like_yes(said, language)
+            ):
                 p.note.status = "sent"
                 p.offered_turn = None
                 outcome.send = p.note
             else:
                 # Not asked in the last reply (not at all, too long ago, or in this very
-                # reply): nothing the user has just agreed to.
+                # reply), or the user's words don't read as a yes: nothing agreed to.
                 self._offer(p)
                 outcome.asked_instead = outcome.offered = p
         elif action.verb == "decline":
@@ -244,6 +252,76 @@ def _proposal_line(p: Proposal) -> str:
     }[p.status]
     send = f" | would tell the agent: {p.note.send}" if p.note.send else " | nothing to send"
     return f"- {p.label} [{state}] {p.note.text}{send}"
+
+
+#: The words that make a reply a yes, and those that unmake it, by language; English is
+#: always read too. A word ending in * is a stem: отправ* is отправь and отправляй.
+#: Erring on the side of no costs one more question, never a send.
+_YES: dict[str, tuple[str, ...]] = {
+    "en": ("yes", "yeah", "yep", "sure", "ok", "okay", "go ahead", "do it", "send", "fine"),
+    "ru": (
+        "да",
+        "давай",
+        "ага",
+        "угу",
+        "ок",
+        "окей",
+        "хорошо",
+        "конечно",
+        "отправ*",
+        "передай",
+        "скажи",
+        "пусть",
+        "согласен",
+        "согласна",
+        "ладно",
+        "валяй",
+        "поехали",
+        "можно",
+    ),
+    "uk": ("так", "давай", "гаразд", "добре", "звісно", "надсила*", "надішли", "скажи", "нехай"),
+    "es": ("sí", "si", "vale", "claro", "dale", "envía", "adelante"),
+    "fr": ("oui", "d'accord", "vas-y", "envoie", "bien sûr", "allez"),
+}
+_NO: dict[str, tuple[str, ...]] = {
+    "en": ("no", "not", "don't", "dont", "wait", "later", "stop", "cancel", "hold on", "never"),
+    "ru": (
+        "нет",
+        "не",
+        "погоди",
+        "подожди",
+        "потом",
+        "позже",
+        "стоп",
+        "отмен*",
+        "рано",
+        "сначала",
+    ),
+    "uk": ("ні", "не", "зачекай", "потім", "пізніше", "стоп", "скасу*"),
+    "es": ("no", "espera", "luego", "después"),
+    "fr": ("non", "pas", "attends", "plus tard"),
+}
+
+
+def sounds_like_yes(said: str, language: str) -> bool:
+    """Whether the user's words read as agreeing to what VC just asked.
+
+    A plain word check, on purpose: the model's own reading is what this second-guesses.
+    A question, a "wait" or a "not" makes it a no; then VC simply asks again.
+    """
+    text = said.strip().lower()
+    if not text or text.endswith("?"):
+        return False
+    langs = ("en", language) if language != "en" else ("en",)
+    yes = any(_has(w, text) for lang in langs for w in _YES.get(lang, ()))
+    no = any(_has(w, text) for lang in langs for w in _NO.get(lang, ()))
+    return yes and not no
+
+
+def _has(word: str, text: str) -> bool:
+    if word.endswith("*"):
+        return re.search(rf"(?<!\w){re.escape(word[:-1])}", text) is not None
+    return re.search(rf"(?<!\w){re.escape(word)}(?!\w)", text) is not None
 
 
 #: What the code itself adds to a reply, by language.

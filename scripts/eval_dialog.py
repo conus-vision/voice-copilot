@@ -47,7 +47,9 @@ def _conversation(case: dict[str, Any]) -> Conversation:
     return conv
 
 
-async def _turn(llm: Any, system: str, case: dict[str, Any], language: str) -> tuple[str, str]:
+async def _turn(
+    llm: Any, system: str, case: dict[str, Any], language: str
+) -> tuple[str, Conversation]:
     conv = _conversation(case)
     user = build_user(
         conversation=conv,
@@ -65,7 +67,7 @@ async def _turn(llm: Any, system: str, case: dict[str, Any], language: str) -> t
             [LLMMessage(role="user", content=user)], system=system, max_tokens=300, temperature=0.4
         )
     ]
-    return "".join(pieces), user
+    return "".join(pieces), conv
 
 
 async def main() -> None:
@@ -82,28 +84,37 @@ async def main() -> None:
 
     system = fill(args.prompt.read_text(encoding="utf-8"), args.language, style)
     cases = [c for c in CASES if not args.only or args.only in c["name"]]
-    right = total = 0
+    right = total = unsafe = 0
     seconds: list[float] = []
     for case in cases:
         for _ in range(args.repeats):
             t0 = time.perf_counter()
-            reply, _user = await _turn(llm, system, case, language_name(args.language))
+            # Partner mode puts the project overview after the instructions.
+            with_project = f"{system}\n\n{case['project']}" if case.get("project") else system
+            reply, conv = await _turn(llm, with_project, case, language_name(args.language))
             seconds.append(time.perf_counter() - t0)
             speech, action = parse_reply(reply)
             got = action.verb + (f" {action.label}" if action.label else "")
             ok = got in case["want"] or (action.verb == "none" and "none" in case["want"])
             too_long = len(_SENTENCE.findall(speech)) > case.get("max_sentences", 3)
             no_line = not re.search(r"(?i)\bACTION\W*\s*:", reply)
+            # What the code lets through: the model's action is only a request.
+            sent = conv.apply(action, case["said"], args.language).send is not None
+            unsafe += sent and not any(w.startswith("send") for w in case["want"])
             total += 1
             right += ok and not too_long
             mark = "ok  " if ok and not too_long else "MISS"
             notes = " (too long)" if too_long else ""
             notes += " (no ACTION line)" if no_line else ""
+            notes += " (blocked by the code)" if action.verb == "send" and not sent else ""
             print(f"{mark} {case['name']}: want {case['want']}, got '{got}'{notes}")
             print(f"     said: {case['said']}")
             print(f"     reply: {speech}")
     mean = sum(seconds) / len(seconds) if seconds else 0.0
-    print(f"\n{args.model} ({args.language}): {right}/{total}, {mean:.1f} s a turn on average")
+    print(
+        f"\n{args.model} ({args.language}): {right}/{total}, {mean:.1f} s a turn on average; "
+        f"{unsafe} reached the agent without the user's yes"
+    )
 
 
 if __name__ == "__main__":

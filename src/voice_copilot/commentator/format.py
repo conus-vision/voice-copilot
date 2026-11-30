@@ -388,11 +388,14 @@ def build_advisor_user(
     history: list[str],
     edits: list[str] | None = None,
     language: str = "en",
+    project: str | None = None,
 ) -> str:
-    """The message for Supervisor+'s advisor at a checkpoint."""
+    """The message for Supervisor+'s advisor at a checkpoint. `project`: the overview
+    partner mode adds (`commentator/project.py`); without it the message is as it was."""
     question = _extract_question(user_query) if user_query else None
     parts = [
         f"REQUEST:\n{_trim(question or user_query or '', 600) or '(not known)'}",
+        project or "",
         f"CASE FILE:\n{case_file}",
         "WATCH LIST:\n" + ("\n".join(f"- {w}" for w in watch) or "(empty: build it now)"),
         "ALREADY RAISED:\n" + ("\n".join(f"- {r}" for r in raised) or "(nothing)"),

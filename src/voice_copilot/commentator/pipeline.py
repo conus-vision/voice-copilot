@@ -51,6 +51,7 @@ from voice_copilot.commentator.format import (
     speech_text,
 )
 from voice_copilot.commentator.importance import classify, meets_threshold
+from voice_copilot.commentator.project import project_overview
 from voice_copilot.commentator.prompts import language_name
 from voice_copilot.commentator.prompts import load as load_prompt
 from voice_copilot.commentator.prompts import load_advisor as load_advisor_prompt
@@ -238,6 +239,8 @@ class Commentator:
         self._talks: dict[str, Conversation] = {}
         self._talk_live: dict[str, _LiveTalk] = {}
         self._talk_locks: dict[str, asyncio.Lock] = {}
+        #: Partner mode's project overview, by (folder, task): built once per task.
+        self._overviews: dict[tuple[str, int], str | None] = {}
 
         self._buffer: list[Event] = []
         self._max_buffer = 60
@@ -398,9 +401,9 @@ class Commentator:
             history=ctx.history,
             language=language_name(self._language),
         )
-        reply = await self._talker_reply(key, user_content)
+        reply = await self._talker_reply(key, user_content, await self._project_overview(ctx))
         speech, action = parse_talk_reply(reply)
-        outcome = conv.apply(action)
+        outcome = conv.apply(action, said, self._language)
         log.info("talk (%s): %s -> %s %s", key, said, action.verb, action.label or "")
         extra: list[str] = []
         if outcome.created is not None:
@@ -462,18 +465,35 @@ class Commentator:
             log.info("talk: using %s%s model=%s", name, f" ({cli})" if cli else "", model)
         return self._talker_llm, (str(model) if model else None), (cli or None)
 
-    async def _talker_reply(self, session_key: str, user_content: str) -> str:
+    async def _project_overview(self, ctx: _SessionContext) -> str | None:
+        """Partner mode's picture of the project, or None: off, or no known folder.
+
+        Built by code (`commentator/project.py`), once per task: it changes little while
+        the agent works, and a new task is when the layout may have moved on.
+        """
+        if not self._cfg.talk.enabled or not ctx.cwd:
+            return None
+        key = (ctx.cwd, ctx.query_version)
+        if key not in self._overviews:
+            if len(self._overviews) > _OVERVIEWS_KEPT:
+                self._overviews.clear()
+            self._overviews[key] = await asyncio.to_thread(project_overview, ctx.cwd)
+        return self._overviews[key]
+
+    async def _talker_reply(
+        self, session_key: str, user_content: str, project: str | None = None
+    ) -> str:
         llm, model, cli = await asyncio.to_thread(self._talker)
         style = getattr(llm, "prompt_style", "api")
         async with asyncio.timeout(_LLM_TIMEOUT_S):
             if cli == "claude" and self._cfg.talk.keep_session:
-                reply = await self._live_talk(session_key, model, user_content)
+                reply = await self._live_talk(session_key, model, user_content, project)
             else:
                 pieces = [
                     delta
                     async for delta in llm.stream_chat(
                         [LLMMessage(role="user", content=user_content)],
-                        system=load_dialog_prompt(self._language, style),
+                        system=_with_project(load_dialog_prompt(self._language, style), project),
                         max_tokens=_TALK_MAX_TOKENS,
                         temperature=0.4,
                     )
@@ -483,14 +503,18 @@ class Commentator:
             raise RuntimeError("the talker's model returned no text")
         return reply
 
-    async def _live_talk(self, session_key: str, model: str | None, user_content: str) -> str:
+    async def _live_talk(
+        self, session_key: str, model: str | None, user_content: str, project: str | None
+    ) -> str:
         """A turn in the talker's running `claude -p`.
 
         Each message carries the whole state, so the process is only there to answer
         sooner: it starts over every few turns, after a long pause, or when the model or
         language changed, and nothing is lost when it does.
         """
-        key = f"{model}|{self._language}"
+        # The project overview sits in the system prompt, read from the cache each turn;
+        # when it changes (a new task), the process starts over with the new one.
+        key = f"{model}|{self._language}|{hash(project)}"
         conv = self._talk_live.get(session_key)
         if conv is not None and (
             conv.key != key
@@ -505,7 +529,7 @@ class Commentator:
             conv = _LiveTalk(
                 live=LiveClaude(
                     shutil.which("claude") or "claude",  # not found: the start fails, out loud
-                    system=load_dialog_prompt(self._language, "cli"),
+                    system=_with_project(load_dialog_prompt(self._language, "cli"), project),
                     model=model,
                     args=NARRATION_PROFILES["claude"].args,
                 ),
@@ -1669,6 +1693,7 @@ class Commentator:
             history=ctx.history,
             edits=edits,
             language=self._language,
+            project=await self._project_overview(ctx),
         )
         reply = await self._ask_strong(
             "advisor", user_content, load_advisor_prompt, batch.session_key, max_tokens=400
@@ -2089,6 +2114,13 @@ _TALK_BUDGET_TOKENS = 40_000
 _TALK_STATE_NOTE = "Everything below is the current state and replaces any earlier message.\n\n"
 #: `<provider>/<model>` in `talk.model` that names a provider outside the CLI.
 _API_PROVIDERS = frozenset({"ollama", "anthropic", "openai"})
+_OVERVIEWS_KEPT = 16
+
+
+def _with_project(system: str, project: str | None) -> str:
+    """The talker's system prompt with partner mode's project overview after it."""
+    return f"{system}\n\n{project}" if project else system
+
 
 #: `vc check`: what the supervisor is told, and how much of the recent past the line draws on.
 _CHECK_REASON = "the user asked for a check right now"

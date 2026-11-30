@@ -10,7 +10,13 @@ import pytest
 
 from voice_copilot.commentator.casefile import CaseFile, Note
 from voice_copilot.commentator.pipeline import Commentator
-from voice_copilot.commentator.talk import Action, Conversation, build_user, parse_reply
+from voice_copilot.commentator.talk import (
+    Action,
+    Conversation,
+    build_user,
+    parse_reply,
+    sounds_like_yes,
+)
 from voice_copilot.companion.commands import Command, parse
 from voice_copilot.core.bus import EventBus
 from voice_copilot.core.config import CommentatorConfig
@@ -91,6 +97,38 @@ def test_a_yes_answers_the_last_question_not_an_older_one() -> None:
     outcome = conv.apply(Action("send", "p1"))
     assert outcome.send is None and outcome.asked_instead is not None
     assert note.status == "open"
+
+
+def test_a_send_needs_the_users_words_to_read_as_a_yes() -> None:
+    note = _note()
+    conv = _conv(note)
+    conv.begin_turn()
+    conv.apply(Action("offer", "p1"))
+    conv.begin_turn()
+    # A model took a change of subject for consent: the words say otherwise.
+    outcome = conv.apply(Action("send", "p1"), "Подожди, а зачем он вообще читал config.py?", "ru")
+    assert outcome.send is None and outcome.asked_instead is not None
+    conv.begin_turn()
+    assert conv.apply(Action("send", "p1"), "Да, давай.", "ru").send is note
+
+
+@pytest.mark.parametrize(
+    ("said", "yes"),
+    [
+        ("Да, давай.", True),
+        ("Отправляй.", True),
+        ("Конечно, скажи ему", True),
+        ("Yes, send it", True),
+        ("Нет, не надо, потом сам поправлю.", False),
+        ("Да, но потом", False),
+        ("давай позже", False),
+        ("Так зачем он это сделал", False),
+        ("А это точно нужно?", False),
+        ("", False),
+    ],
+)
+def test_what_counts_as_a_yes(said: str, yes: bool) -> None:
+    assert sounds_like_yes(said, "ru") is yes
 
 
 def test_asking_and_sending_in_the_same_reply_sends_nothing() -> None:
@@ -178,7 +216,7 @@ class _Talker:
         self.replies = list(replies)
         self.prompts: list[str] = []
 
-    async def __call__(self, _key: str, user_content: str) -> str:
+    async def __call__(self, _key: str, user_content: str, _project: str | None = None) -> str:
         self.prompts.append(user_content)
         return self.replies.pop(0)
 
@@ -225,7 +263,7 @@ async def test_the_agent_hears_an_instruction_after_the_users_yes(
 async def test_turns_of_one_session_wait_for_each_other(monkeypatch: pytest.MonkeyPatch) -> None:
     order: list[str] = []
 
-    async def talker(_key: str, user_content: str) -> str:
+    async def talker(_key: str, user_content: str, _project: str | None = None) -> str:
         said = user_content.rsplit("THE USER SAYS NOW: ", 1)[1].split("\n", 1)[0]
         order.append(f"start {said}")
         await asyncio.sleep(0.01)
@@ -294,7 +332,7 @@ def _ctx_of(commentator: Commentator) -> Any:
         ("vc talk что он делает?", Command("talk", ("что он делает?",))),
         ("vc напарник да, давай", Command("talk", ("да, давай",))),
         ("vc talk", None),
-        ("vc talk off", None),
+        ("vc talk off", Command("talk", ("switch", "off"))),
         ("vc talk model", None),
         ("vc напарник модель", None),
     ],

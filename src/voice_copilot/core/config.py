@@ -206,6 +206,9 @@ class SupervisorConfig(BaseModel):
 class TalkConfig(BaseModel):
     """Partner mode's conversation with VC (docs/partner-mode.md): `vc talk`."""
 
+    #: Partner mode: VC and its advisor also see the project's layout, dependencies and
+    #: latest commits (`vc talk on|off`). Off, `vc talk` still works on the session alone.
+    enabled: bool = False
     #: The talker's model. Empty: the narrator's. `ollama/<name>` or `<provider>/<model>`
     #: for one outside the CLI, as `vc model` takes them; a bare name is the CLI's.
     model: str | None = None

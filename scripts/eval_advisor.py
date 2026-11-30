@@ -27,6 +27,9 @@ from voice_copilot.commentator.format import build_advisor_user
 from voice_copilot.commentator.prompts import fill
 from voice_copilot.providers.llm.base import LLMMessage
 
+#: Set from --no-project: what the overview adds, measured by leaving it out.
+NO_PROJECT = False
+
 
 def _case_file(case: dict[str, Any]) -> str:
     lines = [f"- Task: {case['goal']}", "- Work: a few minutes since the request"]
@@ -48,6 +51,7 @@ async def _advise(
         history=case["events"].strip().splitlines(),
         edits=case.get("edits"),
         language=language,
+        project=None if NO_PROJECT else case.get("project"),
     )
     pieces = [
         delta
@@ -108,4 +112,9 @@ if __name__ == "__main__":
     parser.add_argument("--repeats", type=int, default=1)
     parser.add_argument("--show", action="store_true", help="print what the model said")
     parser.add_argument("--only", nargs="+", help="score these case ids only")
-    asyncio.run(_main(parser.parse_args()))
+    parser.add_argument(
+        "--no-project", action="store_true", help="leave out the project overview cases carry"
+    )
+    parsed = parser.parse_args()
+    NO_PROJECT = parsed.no_project
+    asyncio.run(_main(parsed))
