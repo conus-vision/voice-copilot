@@ -190,6 +190,7 @@ _LIST_COMMANDS = {
     "pi": ("--list-models",),
     "omp": ("models", "ls", "--json"),
     "opencode": ("models",),
+    "agy": ("models",),
 }
 _ALIASES = {"claude": ("haiku", "sonnet", "opus")}
 _OLLAMA_TAGS = "http://127.0.0.1:11434/api/tags"
@@ -199,6 +200,9 @@ _LIST_TIMEOUT_S = 20.0
 def _parse_listing(cli: str, output: str) -> list[str]:
     if cli == "omp":
         return _parse_omp_listing(output)
+    if cli == "agy":
+        # `<id>\t<name as shown>` per line, under a "Fetching available models..." line.
+        return [line.split("\t", 1)[0].strip() for line in output.splitlines() if "\t" in line]
     rows = [line.split() for line in output.splitlines() if line.strip()]
     if cli == "opencode":
         return [row[0] for row in rows if "/" in row[0]]

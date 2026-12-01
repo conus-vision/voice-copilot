@@ -52,6 +52,7 @@ def test_the_plugin_manifests_carry_it() -> None:
     for manifest in (
         "plugins/claude-code/.claude-plugin/plugin.json",
         "plugins/codex/.codex-plugin/plugin.json",
+        "plugins/antigravity/plugin.json",
         "plugins/deepseek-harness/package.json",
         "plugins/pi/package.json",
     ):

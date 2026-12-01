@@ -116,6 +116,7 @@
     claude: "#d97757", pi: "#f5b301", opencode: "#cfd3dc", hermes: "#9aa0ad",
     codex: "#10a37f", gemini: "#4285f4", qwen: "#7c3aed", copilot: "#b3b9c4",
     grok: "#d0d4de", droid: "#d0d4de", openhands: "#ffb454", kimi: "#6f5cff",
+    antigravity: "#4285f4",
   };
   const PLUGIN_CONTROL_LABELS = { pause: "pause", stop: "Supervisor stop", voice: "voice messages" };
   const PLUGIN_LIVE_WINDOW_S = 600;
@@ -610,6 +611,7 @@
   const SESSION_PROFILE_HINTS = [
     ["openclaw", "openclaw"], ["opencode", "opencode"], ["hermes-desktop", "hermes-desktop"],
     ["hermes", "hermes"], ["deepseek", "dsh"], ["oh-my-pi", "omp"], ["cursor", "cursor"],
+    ["antigravity", "antigravity"],
     ["openhands", "openhands"], ["claude", "claude"], ["codex", "codex"], ["copilot", "copilot"],
     ["github cli", "copilot"], ["aider", "aider"], ["kimi", "kimi"], ["droid", "droid"],
     ["cline", "cline"], ["qwen", "qwen"], ["gemini", "gemini"], ["crush", "crush"],
@@ -1916,7 +1918,7 @@
           `<input class="per-cli-supervisor-model" placeholder="supervisor model (optional)" />` +
           `<select class="per-cli-supervisor-cli">` +
           `<option value="">default</option>` +
-          ["claude", "codex", "gemini", "copilot", "opencode", "pi"]
+          ["claude", "codex", "gemini", "agy", "copilot", "opencode", "pi"]
             .filter((other) => other !== name)
             .map((other) => `<option value="${other}">${other}</option>`)
             .join("") +

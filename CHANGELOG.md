@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+### Added
+- **Antigravity.** `voice-copilot setup` now connects Google Antigravity too, with one
+  plugin for the `agy` CLI, the IDE, the app and the VS Code extension. It narrates the
+  session with what the tools printed, holds or refuses a tool call, takes the `vc`
+  commands, and hands your message to a running agent as your own at its next model call.
+  Antigravity can stop a message from reaching the model only by ending the run, so the
+  answer to a `vc` command is shown as an error line, and there is no "connected" line at
+  the start of a session. See `docs/plugins.md`.
+- **Antigravity CLI as the narrator's or the supervisor's model**, on your Antigravity
+  login, only when you pick it: "runs through: Antigravity CLI" in the Commentator tab, or
+  `vc model cli agy` and `vc review cli agy`. `auto` never picks it, and a watched
+  Antigravity session with nothing chosen says so and stays silent, because Antigravity's
+  terms leave that call to you. Each run is stripped of tools and deleted from your saved
+  conversations afterwards. See `docs/providers.md`.
+
 ### Fixed
 - **Codex picked a model it can't run.** With "Pick models automatically" on, the
   supervisor's model came from `~/.codex/models_cache.json`, which every Codex on

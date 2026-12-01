@@ -29,6 +29,7 @@ from pathlib import Path
 from typing import Any
 
 from voice_copilot.adapters.base import CLIAdapter, QuickAsideCapability
+from voice_copilot.companion.antigravity import MODEL_CALL
 from voice_copilot.companion.commands import parse as parse_command
 from voice_copilot.companion.normalize import events_from_hook
 from voice_copilot.companion.transcript import TranscriptTail
@@ -88,6 +89,11 @@ _SELF_APPROVAL = (
 #: reach the narrator and the supervisor as "ok".
 _EXIT_CODE_IN_TRANSCRIPT = {"codex"}
 
+#: CLIs whose hooks carry no tool output at all: it is in the transcript, under the step
+#: number the hook names, once the agent goes on to its next model call.
+_OUTPUT_IN_TRANSCRIPT = {"antigravity"}
+_TOOL_HOOKS = ("PreToolUse", "PostToolUse", "PostToolUseFailure")
+
 #: A plugin polling for mail is alive if it did so this recently. Past that it was
 #: unloaded or broke, and the hooks take over so that no message is stranded.
 _MAIL_READER_TTL_S = 5.0
@@ -124,6 +130,8 @@ class _HookSession:
     commands: dict[str, Any] = field(default_factory=dict)
     #: Reported from the transcript. A late `PostToolUse` for one of these says nothing new.
     finished_from_transcript: set[str] = field(default_factory=set)
+    #: Finished tools waiting for their output to reach the transcript, by step number.
+    awaiting_output: dict[int, dict[str, Any]] = field(default_factory=dict)
     #: When its plugin last asked for mail, if it ever did.
     mail_read_at: float | None = None
     #: What to show the user in the CLI: an answer, or a warning nobody is there to hear.
@@ -194,10 +202,26 @@ class HookAdapter(CLIAdapter):
         if sid is None or session is None:
             raise RuntimeError("no attached agent session to deliver the message to")
         waker = self._wakers.get(session.cli) if session.idle else None
+        source = f"hooks.{session.cli}"
         if waker is None or session.has_mail_reader:
             session.mailbox.append(text)
+            if session.idle and not session.has_mail_reader:
+                # Nothing will read it until the user types there again, and a CLI with no
+                # end-of-session hook (Antigravity) may never: say so, don't let it look sent.
+                await self._bus.publish(
+                    Event(
+                        kind=EventKind.ERROR,
+                        source=source,
+                        payload={
+                            "session_id": sid,
+                            "where": "deliver",
+                            "message": f"The agent has finished its turn and {session.cli} "
+                            "can't be woken from here, so this waits for your next prompt "
+                            "in that session.",
+                        },
+                    )
+                )
             return
-        source = f"hooks.{session.cli}"
         try:
             await waker(sid, text)
         except Exception as exc:
@@ -380,17 +404,28 @@ class HookAdapter(CLIAdapter):
             session.idle = reply is None and not payload.get("agent_id")
             if session.idle:
                 session.working = False
-        elif event in ("PreToolUse", "UserPromptSubmit") and not payload.get("agent_id"):
+        elif event in ("PreToolUse", "UserPromptSubmit", MODEL_CALL) and not payload.get(
+            "agent_id"
+        ):
             session.idle = False
             session.working = True
         elif event == "Interrupt":
             session.working = False
         #: An edit announced before it runs waits for Supervisor+'s gate: refused, it never was.
         edits_after_gate: list[dict[str, Any]] = []
+        step = payload.get("step_index")
         for kind, body in hook_events:
             tool_id = body.get("tool_use_id")
             if event == "PreToolUse" and kind is EventKind.FILE_EDITED:
                 edits_after_gate.append(body)
+                continue
+            if (
+                kind is EventKind.TOOL_CALL_FINISHED
+                and cli in _OUTPUT_IN_TRANSCRIPT
+                and session.tail is not None
+                and isinstance(step, int)
+            ):
+                session.awaiting_output[step] = body
                 continue
             if kind is EventKind.TOOL_CALL_STARTED and cli in _EXIT_CODE_IN_TRANSCRIPT:
                 tool_input = body.get("input")
@@ -431,6 +466,10 @@ class HookAdapter(CLIAdapter):
             and not leave_to_plugin
         ):
             # After the hold: what was said during the pause goes out now.
+            reply = await self._take_reply(session, sid, source, event)
+        elif event == MODEL_CALL and not held and not leave_to_plugin:
+            # Between two model calls no tool is about to run, so nothing has to be refused
+            # for the message to be read. Not during a pause: the held call's refusal carries it.
             reply = await self._take_reply(session, sid, source, event)
         if event == "SessionEnd":
             await self._detach(sid, source)
@@ -474,6 +513,8 @@ class HookAdapter(CLIAdapter):
             said = await asyncio.to_thread(session.tail.read_new)
             # Results first: those commands ended before the agent said anything about them.
             await self._settle_results(session, sid, source, payload.get("hook_event_name"))
+            if payload.get("hook_event_name") not in _TOOL_HOOKS:
+                await self._finish_with_output(session, source)
             for kind, text in said:
                 if kind is EventKind.AGENT_TEXT:
                     echo, session.hook_said = session.hook_said, None
@@ -528,6 +569,28 @@ class HookAdapter(CLIAdapter):
                 Event(kind=EventKind.TOOL_CALL_FINISHED, source=source, payload=body)
             )
         await self._finish_silent_commands(session, sid, source)
+
+    async def _finish_with_output(self, session: _HookSession, source: str) -> None:
+        """Publish the tools that finished since the last model call, with what they printed.
+
+        Antigravity writes a tool's result to the transcript after its `PostToolUse` hook
+        returns, and has it there by the agent's next model call or the end of the turn,
+        which is when this runs. A result that isn't there (a new format, a lost file)
+        stops holding the event up all the same: it goes out as the hook reported it.
+        """
+        results = session.tail.results if session.tail is not None else {}
+        for step in sorted(session.awaiting_output):
+            body = session.awaiting_output.pop(step)
+            failed, output = results.pop(step, (False, ""))
+            if failed or output:
+                body = {
+                    **body,
+                    "is_error": bool(body.get("is_error")) or failed,
+                    "preview": body.get("preview") or output,
+                }
+            await self._bus.publish(
+                Event(kind=EventKind.TOOL_CALL_FINISHED, source=source, payload=body)
+            )
 
     async def _finish_silent_commands(self, session: _HookSession, sid: str, source: str) -> None:
         """Report commands that ended with no `PostToolUse`: the transcript is all there is.
@@ -728,6 +791,9 @@ class HookAdapter(CLIAdapter):
                     "permissionDecisionReason": _REFUSAL_FRAME + text,
                 }
             }
+        if event == MODEL_CALL:
+            # The CLI adds it to the turn as a message from the user, which it is.
+            return {"hookSpecificOutput": {"hookEventName": event, "userMessage": text}}
         # Said while idle, so it goes with the prompt the user just typed.
         return {
             "hookSpecificOutput": {

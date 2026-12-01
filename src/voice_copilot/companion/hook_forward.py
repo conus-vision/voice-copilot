@@ -41,6 +41,11 @@ from voice_copilot.companion.runtime import (
 #: A hook that is being held (the agent is paused) answers only on resume. The
 #: CLIs kill a hook at 600 s and the server lets go before that.
 _REPLY_TIMEOUT_S = 590.0
+#: Antigravity fails a tool call whose hook was killed, and kills a hook at the timeout its
+#: plugin sets (30 s but for the tool gate). So there every other hook gives up first.
+_QUICK_REPLY_TIMEOUT_S = 20.0
+#: Whose hooks speak another format, translated here both ways (`antigravity.py`).
+_ANTIGRAVITY = "antigravity"
 #: Importing the server takes a moment on a cold start.
 _START_TIMEOUT_S = 20.0
 _LOCK_STALE_S = 30.0
@@ -74,13 +79,15 @@ _IGNORE_THE_SWITCH = (
 _AGENT_SWITCH = r"\s*voice-copilot\s+switch\s+(on|off|status)\s*;?\s*"
 
 
-def _post(info: RuntimeInfo, path: str, body: bytes | None) -> bytes:
+def _post(
+    info: RuntimeInfo, path: str, body: bytes | None, *, timeout: float = _REPLY_TIMEOUT_S
+) -> bytes:
     """POST to the companion, or GET with no body. Raises OSError if unreachable."""
     # Here and below, imported when needed: http.client alone is a third of the start-up,
     # and while switched off no hook gets this far.
     import http.client
 
-    conn = http.client.HTTPConnection(info.host, info.port, timeout=_REPLY_TIMEOUT_S)
+    conn = http.client.HTTPConnection(info.host, info.port, timeout=timeout)
     try:
         conn.request(
             "GET" if body is None else "POST",
@@ -160,14 +167,16 @@ def _ensure_companion() -> RuntimeInfo | None:
                 lock.unlink()
 
 
-def _forward(cli: str, raw: bytes, event: object) -> bytes:
+def _forward(cli: str, raw: bytes, event: object, timeout: float = _REPLY_TIMEOUT_S) -> bytes:
     import contextlib
 
     info = read_runtime()
     if info is not None:
         try:
-            return _post(info, f"/api/hooks/{cli}", raw)
-        except OSError:
+            return _post(info, f"/api/hooks/{cli}", raw, timeout=timeout)
+        except OSError as e:
+            if isinstance(e, TimeoutError) and timeout < _REPLY_TIMEOUT_S:
+                return b""  # A short wait ran out: busy, not gone. Its runtime file stays.
             # Left behind by a crash. Drop it, or every later hook of this
             # session pays for a refused connection, which is seconds on Windows.
             with contextlib.suppress(OSError):
@@ -179,7 +188,7 @@ def _forward(cli: str, raw: bytes, event: object) -> bytes:
     info = _ensure_companion()
     if info is None:
         raise OSError(f"the companion did not start within {_START_TIMEOUT_S:.0f} s")
-    return _post(info, f"/api/hooks/{cli}", raw)
+    return _post(info, f"/api/hooks/{cli}", raw, timeout=timeout)
 
 
 def _live_companion() -> RuntimeInfo | None:
@@ -352,6 +361,18 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if not isinstance(payload, dict):
         return 0
+    native = None
+    timeout = _REPLY_TIMEOUT_S
+    if cli == _ANTIGRAVITY:
+        from voice_copilot.companion import antigravity
+
+        native = payload.get("hookEventName")
+        translated = antigravity.to_claude(payload)
+        if translated is None:
+            return 0
+        payload, raw = translated, json.dumps(translated).encode()
+        if native != "PreToolUse":
+            timeout = _QUICK_REPLY_TIMEOUT_S
     event = payload.get("hook_event_name")
     session_id = payload.get("session_id")
     session_id = session_id if isinstance(session_id, str) and session_id else None
@@ -365,20 +386,38 @@ def main(argv: list[str] | None = None) -> int:
         else:
             text = str(run_command(command, session_id=session_id).get("text"))
         answer = _switch_reply(cli, event, command.verb, by_agent, text, mid_turn=mid_turn)
-        sys.stdout.write(json.dumps(answer))
+        _answer(cli, native, answer)
         return 0
     if is_switched_off(session_id):
         return 0  # Before anything can start the companion or reach it.
     try:
-        reply = _forward(cli, raw, event)
+        reply = _forward(cli, raw, event, timeout)
     except OSError as e:
         if event == "SessionStart":
             message = f"Voice Copilot is not narrating this session: {e}"
-            sys.stdout.write(json.dumps({"systemMessage": message}))
+            _answer(cli, native, {"systemMessage": message})
         return 0
-    if reply:
+    if not reply:
+        return 0
+    if cli != _ANTIGRAVITY:
         sys.stdout.write(reply.decode("utf-8"))
+        return 0
+    try:
+        answer = json.loads(reply)
+    except ValueError:
+        return 0
+    _answer(cli, native, answer if isinstance(answer, dict) else None)
     return 0
+
+
+def _answer(cli: str, native: object, answer: dict[str, Any] | None) -> None:
+    """Print what the CLI should do, in the CLI's own hook format."""
+    if cli == _ANTIGRAVITY:
+        from voice_copilot.companion import antigravity
+
+        answer = antigravity.reply(native, answer)
+    if answer:
+        sys.stdout.write(json.dumps(answer))
 
 
 if __name__ == "__main__":

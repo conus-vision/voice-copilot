@@ -147,7 +147,18 @@ NARRATION_PROFILES: dict[str, NarrationProfile] = {
         model="gemini-2.0-flash",
         strong_model="gemini-2.5-pro",
     ),
+    # The Antigravity CLI. Listed here so that it can be chosen by name; its command is
+    # built in `agy_call.py`, as nothing in this table fits it (prompt as NDJSON on stdin,
+    # the system prompt as an agent file, a JSON stream to read the answer from). No
+    # model named: the ids differ by plan, so it is the user's default or their pick.
+    "agy": NarrationProfile(args=[], input_mode="stdin", model=None, effort_flag="--effort"),
 }
+
+#: Sessions VC watches without ever running a model through them unless the user names
+#: the CLI on the right: any Antigravity surface, and the `agy` binary. With `auto` a
+#: watched CLI narrates itself, and for Antigravity that is the user's decision to make
+#: (its terms, see `agy_call.py`), so the watched id has no profile of its own.
+CHOSEN_ONLY: dict[str, str] = {"antigravity": "agy"}
 
 
 def profile_needs_system_file(cli: str) -> bool:
@@ -179,6 +190,10 @@ def build_narration_command(
     user prompt. `stdin_text` carries the user prompt for stdin-mode CLIs, else
     it is the final positional arg. Raises KeyError if `cli` has no profile.
     """
+    if cli == "agy":
+        from voice_copilot.commentator import agy_call
+
+        return agy_call.build_command(binary, system, user, model=model, effort=effort)
     profile = NARRATION_PROFILES[cli]
     chosen_model = model or profile.model
     argv = [binary, *(["--model", chosen_model] if chosen_model else [])]

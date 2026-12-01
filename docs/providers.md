@@ -81,6 +81,36 @@ Per-CLI overrides live under `commentator.per_cli.<cli>` (mode, provider,
 supervisor mode). See [supervisor.md](supervisor.md) for the Supervisor's own
 model and modes.
 
+### Antigravity CLI
+
+`agy` can run the narrator or the supervisor on your Antigravity login, but only when you
+name it, and for each of them separately: "Narrator runs through" or "Supervisor
+runs through" in the Commentator tab, or `vc model cli agy` and `vc review cli agy`. `auto`
+never picks it, also while the session being watched is Antigravity's own: Voice Copilot then
+says that nothing is chosen and stays silent. Naming it for the narrator does not put the
+supervisor, the advisor or `vc talk` on it: those say the same until named too.
+
+The reason is Antigravity's terms. They allow "using the Antigravity CLI in headless mode" and
+calling it "as a tool or subagent from another harness", and forbid "repurposing the
+Antigravity harness to act as a raw model proxy for an external agent loop or inference
+backend". A narrator sits between the two, and a breach can suspend your Antigravity access,
+so the choice is yours to make.
+
+What a call does (`commentator/agy_call.py`, checked on agy 1.5.19 to 1.5.21):
+
+- The prompt goes in on stdin as stream-json, since `-p` takes it only as an argument.
+- The system prompt is a custom agent's file in a temp folder of Voice Copilot's own. `agy`
+  then answers as a narrator and not as a coding assistant, with about 12 k tokens of its own
+  preamble on every call (19 k without the agent file). That is the price of each line.
+- `toolPermission: "strict"` and deny rules for commands, files, URLs and MCP: a headless run
+  cannot ask, so every tool call is refused. The session text it reads can't make it act.
+- `agy` saves every run among your conversations, half a megabyte each. Voice Copilot deletes
+  each of its own runs by id once it has the answer. One cut off by a crash stays:
+  `agy conversations list`.
+- No model is named by default: the ids differ by plan. `vc model` lists what yours offers.
+  The list on the test machine also had Claude models; only Gemini ones were called from here.
+- `agy` updates itself when run, also from here.
+
 ## Secrets
 
 Keys are read in this order:

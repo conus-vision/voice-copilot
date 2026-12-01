@@ -1,0 +1,29 @@
+{
+  "voice-copilot": {
+    "SessionStart": [
+      { "type": "command", "command": "voice-copilot-hook antigravity || exit 0", "timeout": 60 }
+    ],
+    "PreInvocation": [
+      { "type": "command", "command": "voice-copilot-hook antigravity || exit 0", "timeout": 30 }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [
+          { "type": "command", "command": "voice-copilot-hook antigravity || exit 0", "timeout": 600 }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [
+          { "type": "command", "command": "voice-copilot-hook antigravity || exit 0", "timeout": 30 }
+        ]
+      }
+    ],
+    "Stop": [
+      { "type": "command", "command": "voice-copilot-hook antigravity || exit 0", "timeout": 30 }
+    ]
+  }
+}

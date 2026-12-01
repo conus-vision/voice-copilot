@@ -134,8 +134,8 @@ uv tool install voice-copilot       # or: pipx install voice-copilot
 voice-copilot setup
 ```
 
-*Expected:* it connects whichever of Claude Code, Codex, Pi, oh-my-pi and DeepSeek
-Harness you have, asks to turn itself on, and plays a test line. The panel is at
+*Expected:* it connects whichever of Claude Code, Codex, Pi, oh-my-pi, DeepSeek
+Harness and Antigravity you have, asks to turn itself on, and plays a test line. The panel is at
 `http://127.0.0.1:8765`. Click once in it if the browser blocks autoplay.
 
 **2. Start your CLI the way you always do**, and give it a task.
@@ -208,7 +208,7 @@ companions like this one (see the integration RFC below).
   route set. A CLI is narrated when its model traffic goes through the proxy; a
   CLI that only talks to its vendor's own service still launches, but gives the
   narrator nothing to work with.
-- Connects to Claude Code, Codex, Pi, oh-my-pi and DeepSeek Harness through
+- Connects to Claude Code, Codex, Pi, oh-my-pi, DeepSeek Harness and Antigravity through
   plugins, so a CLI you start yourself is narrated with nothing rerouted.
   `voice-copilot setup` connects them. Nine more (OpenCode, Hermes Agent, Gemini
   CLI, Qwen Code, Copilot CLI, Grok Build, Droid, OpenHands, Kimi Code) report
@@ -342,7 +342,7 @@ uv tool install voice-copilot
 voice-copilot setup
 ```
 
-`setup` connects Claude Code, Codex, Pi, oh-my-pi and DeepSeek Harness, whichever you have.
+`setup` connects Claude Code, Codex, Pi, oh-my-pi, DeepSeek Harness and Antigravity, whichever you have.
 Any other CLI works through `vc <cli>`.
 
 Then type `vc` in the chat for the list of commands: `vc off` for this session, `vc off all` for

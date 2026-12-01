@@ -487,13 +487,15 @@ class Commentator:
         talk = self._cfg.talk
         provider = self._cfg.provider
         name, options = provider.name, dict(provider.options)
+        # Named for the narrator is not named for the talker: see `_supervisor`.
+        options.pop("chosen", None)
         wanted = talk.model or None
         if wanted and "/" in wanted and wanted.split("/", 1)[0] in _API_PROVIDERS:
             kind, model_name = wanted.split("/", 1)
             name = "openai-compat" if kind == "ollama" else kind
             options = {"model": model_name}
         elif talk.cli:
-            name, options = "auto", {"cli": talk.cli}
+            name, options = "auto", {"cli": talk.cli, "chosen": True}
             binary = shutil.which(talk.cli)
             if binary:
                 options["binary"] = binary  # missing: the provider says so when called
@@ -1312,13 +1314,17 @@ class Commentator:
         name = provider.name
         options: dict[str, str | int | float | bool]
         if sup.cli:
-            name, options = "auto", {"cli": sup.cli}
+            name, options = "auto", {"cli": sup.cli, "chosen": True}
             binary = shutil.which(sup.cli)
             if binary:
                 options["binary"] = binary  # missing: the provider says so when called
             model = sup.model or strong_model_for(sup.cli)
         else:
             options = dict(provider.options)
+            # The narrator's CLI, but not the narrator's say-so: a CLI that runs only when
+            # the user names it (Antigravity) has to be named for the supervisor as well,
+            # or reviews, advice and file contents would follow the narrator onto it.
+            options.pop("chosen", None)
             model = sup.model or (
                 strong_model_for(str(options.get("cli") or "")) if name == "auto" else None
             )

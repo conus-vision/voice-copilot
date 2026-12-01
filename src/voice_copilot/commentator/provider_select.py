@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import shutil
 
+from voice_copilot.commentator.cli_profiles import CHOSEN_ONLY
 from voice_copilot.commentator.model_catalog import model_tiers
 from voice_copilot.core.config import (
     CommentatorConfig,
@@ -33,6 +34,7 @@ def resolve_commentator_provider(
         if override.mode != "default":
             effective = override.mode
         model = override.model
+    named = (override.narrator_cli if override is not None else None) or cmt.narrator_cli
     other = narrator_cli_for(cmt, cli)
     if other is not None:
         # Asked for by name, so it wins over `api`. Not found is the provider's error to
@@ -53,6 +55,9 @@ def resolve_commentator_provider(
         options["binary"] = binary
     if model:
         options["model"] = model
+    if named and named == cli:
+        # Named by the user, not just the CLI that happens to be watched: some run only then.
+        options["chosen"] = True
     return ProviderConfig(name="auto", options=options)
 
 
@@ -133,6 +138,11 @@ def commentator_status_text(provider: ProviderConfig, cli: str | None) -> str:
             return (
                 "Commentator: auto needs a vc-launched supported CLI — "
                 "pick a provider in the Commentator tab."
+            )
+        if target in CHOSEN_ONLY:
+            return (
+                f"Commentator: nothing runs through {str(target).capitalize()} unless you "
+                "choose it — pick who narrates in the Commentator tab"
             )
         model = provider.options.get("model")
         suffix = f", {model}" if model else ""
