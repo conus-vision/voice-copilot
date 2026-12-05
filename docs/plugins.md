@@ -367,6 +367,10 @@ shell command on the next turn ("Go ahead."): 3 runs of 3, against none of 3 wit
 Other CLIs answer a `vc` command as a plain line. If Google adds a prompt hook, the plugin can
 do the same here.
 
+To update the plugin, run `voice-copilot setup` again. On Windows that fails with "Access is
+denied" while any Antigravity window is open, VS Code panels included: each holds the installed
+copy. Close them and run it again; the copy already installed keeps working meanwhile.
+
 Checked with the real CLI and the plugin installed with `agy plugin install`: the `vc`
 commands, the narration, both ways a message is handed over, and the pause. Each hook costs
 about 70 ms while Voice Copilot is off, three of them per tool call. Not checked: tool calls

@@ -614,3 +614,14 @@ def test_a_companion_that_wont_start_is_said_at_the_start_of_the_session(
     out = json.loads(_run(monkeypatch, capsys, _native("SessionStart")))
     (step,) = out["injectSteps"]
     assert "not narrating this session" in step["errorMessage"]["userMessage"]
+
+
+def test_setup_says_what_to_do_when_an_open_window_holds_the_plugin(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    denied = "Error: failed to copy plugin: moving the installed plugin aside: rename ...: Access is denied."
+    monkeypatch.setattr(setup_flow, "_run", lambda *argv: (False, denied))
+    ok, detail = setup_flow.install_antigravity(tmp_path)
+    assert not ok
+    assert detail.startswith(denied)
+    assert "Close every Antigravity window" in detail
