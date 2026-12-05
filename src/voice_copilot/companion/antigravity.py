@@ -5,7 +5,7 @@ system, and it names things its own way: camelCase fields, a `toolCall` with `na
 `args`, and replies such as `decision: "deny"` or `injectSteps`. Everything behind the
 hook process speaks Claude Code's hook format, so both directions are translated here.
 
-Checked against agy 1.5.19 to 1.5.21 on Windows (see docs/plugins.md):
+Checked against agy 1.5.19 to 1.5.25 on Windows (see docs/plugins.md):
 
 * A hook that prints nothing lets the call through. So nothing is ever printed to allow
   one: Voice Copilot only refuses, and a positive answer could pre-approve what the

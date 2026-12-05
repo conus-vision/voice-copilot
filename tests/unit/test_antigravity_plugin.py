@@ -1,8 +1,8 @@
 """The Antigravity plugin: its hooks read as Claude Code's, answered in Antigravity's format.
 
 The payloads are what agy 1.5.21 sent on Windows, trimmed. What matters most here is what
-is NOT printed: Antigravity lets a call through on an empty answer and fails a tool call
-whose hook fails, so the plugin may only ever refuse, and may never break.
+is NOT printed: Antigravity lets a call through on an empty answer, and up to agy 1.5.24
+failed a tool call whose hook failed, so the plugin may only ever refuse, and may never break.
 """
 
 from __future__ import annotations
@@ -476,7 +476,7 @@ def test_no_hook_of_the_plugin_can_fail_or_be_killed_while_it_holds() -> None:
     (hooks,) = doc.values()
     assert set(hooks) == {"SessionStart", "PreInvocation", "PreToolUse", "PostToolUse", "Stop"}
     for event, handler in _commands(hooks):
-        # Antigravity refuses a tool call whose hook exits non-zero, a missing command included.
+        # Up to agy 1.5.24 a hook that exits non-zero, a missing command included, failed the call.
         assert handler["command"] == "voice-copilot-hook antigravity || exit 0", event
         if event == "PreToolUse":
             # Above the longest hold (a pause, a held dangerous command) and the reply timeout.

@@ -304,21 +304,23 @@ which allows for what the fork changed. `vc` words work in its terminal and RPC 
 under `omp -p`, where the fork doesn't raise `input`. It narrates with your default model and
 no tools.
 
-**Antigravity** (tested on agy 1.5.19 to 1.5.21, Windows). One plugin serves the `agy` CLI, the
+**Antigravity** (tested on agy 1.5.19 to 1.5.25, Windows). One plugin serves the `agy` CLI, the
 Antigravity IDE and app and the Antigravity extension for VS Code: they share
 `~/.gemini/config/plugins/` and one hook system. Its hooks have their own format, which
 `companion/antigravity.py` translates both ways, and its own rules:
 
 - A hook that prints nothing lets the call through, so the plugin prints only refusals. It
   never approves a tool call in your place.
-- Antigravity refuses a tool call whose hook fails, a missing program included. So every hook
-  command ends in `|| exit 0`: with `voice-copilot` uninstalled the agent still works.
+- Up to agy 1.5.24, a tool call whose hook failed was refused, a missing program included;
+  1.5.25 lets it through. Every hook command ends in `|| exit 0`, so an older `agy` keeps
+  working with `voice-copilot` uninstalled. A refusal is an answer, not a failure:
+  `{"decision": "deny"}` with exit code 0, which is how the plugin refuses.
 - `vc` words are caught before the first model call of a prompt. The only way to keep a message
   from the model there is to end the run, and the only words shown to you then are an error's.
   So the answer to `vc status` reads `error: Voice Copilot is on...`. That is the answer.
 - Your message joins a running turn as your own message at the agent's next model call, or
-  stops the tool call that is about to run, whichever comes first. Measured on agy 1.5.21 with
-  `gemini-4-hydrogen-low`: acted on in 3 runs of 3 by each route.
+  stops the tool call that is about to run, whichever comes first. Measured on agy 1.5.21 and
+  1.5.25 with `gemini-4-hydrogen-low`: acted on in 3 runs of 3 by each route, each time.
 - The hooks carry neither the agent's words nor what a tool printed. Both come from the
   session's transcript, and a tool's result is there by the agent's next model call, so it
   reaches the narrator one step late.
@@ -330,11 +332,12 @@ Voice Copilot runs no model through Antigravity unless you pick it: while it wat
 Antigravity session with Commentator on "the CLI it watches", it says so and stays silent
 until you choose who narrates. See [providers.md](providers.md#antigravity-cli).
 
-Checked with the real CLI: the `vc` commands, the narration, both ways a message is handed
-over, and the pause. Not checked: the plugin installed for good with `agy plugin install` (a
-copy in a workspace's `.agents/plugins/` was run), tool calls and the pause in the IDE and the
-VS Code panel (there the session, prompt and end-of-turn hooks were seen firing), a `vc` word
-typed while a turn is running, and macOS or Linux.
+Checked with the real CLI and the plugin installed with `agy plugin install`: the `vc`
+commands, the narration, both ways a message is handed over, and the pause. Each hook costs
+about 70 ms while Voice Copilot is off, three of them per tool call. Not checked: tool calls
+and the pause in the IDE and the VS Code panel (there the session, prompt and end-of-turn
+hooks were seen firing), how `agy`'s interactive window shows a `vc` answer, a `vc` word typed
+while a turn is running, and macOS or Linux.
 
 **A fork** isn't worth it for any of these: a plugin already gets the events, the gate and
 real user messages, and a fork has to follow projects that change daily.

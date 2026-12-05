@@ -41,8 +41,8 @@ from voice_copilot.companion.runtime import (
 #: A hook that is being held (the agent is paused) answers only on resume. The
 #: CLIs kill a hook at 600 s and the server lets go before that.
 _REPLY_TIMEOUT_S = 590.0
-#: Antigravity fails a tool call whose hook was killed, and kills a hook at the timeout its
-#: plugin sets (30 s but for the tool gate). So there every other hook gives up first.
+#: Antigravity kills a hook at the timeout its plugin sets (30 s but for the tool gate), and
+#: before agy 1.5.25 a killed tool hook failed the call. So there every other hook gives up first.
 _QUICK_REPLY_TIMEOUT_S = 20.0
 #: Whose hooks speak another format, translated here both ways (`antigravity.py`).
 _ANTIGRAVITY = "antigravity"

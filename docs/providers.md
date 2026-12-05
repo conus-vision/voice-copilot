@@ -96,7 +96,7 @@ Antigravity harness to act as a raw model proxy for an external agent loop or in
 backend". A narrator sits between the two, and a breach can suspend your Antigravity access,
 so the choice is yours to make.
 
-What a call does (`commentator/agy_call.py`, checked on agy 1.5.19 to 1.5.21):
+What a call does (`commentator/agy_call.py`, checked on agy 1.5.19 to 1.5.25):
 
 - The prompt goes in on stdin as stream-json, since `-p` takes it only as an argument.
 - The system prompt is a custom agent's file in a temp folder of Voice Copilot's own. `agy`

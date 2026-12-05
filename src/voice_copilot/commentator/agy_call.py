@@ -8,7 +8,7 @@ inference backend"; which side a narrator falls on is the user's call, so it is 
 to make.
 
 `agy` differs from the other CLIs in `cli_profiles.py` enough to have its own code.
-Checked against agy 1.5.19 to 1.5.21 (docs/providers.md):
+Checked against agy 1.5.19 to 1.5.25 (docs/providers.md):
 
 * `-p` takes the prompt as an argument only, and Windows cuts a command line at 32 k
   characters. So the prompt goes in on stdin, as one NDJSON line of stream-json input.

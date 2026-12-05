@@ -23,8 +23,8 @@ message from reaching the model by ending the run with an error, so the answer t
   each model call, before and after each tool call, and when a turn ends. Each sends
   that event to the Voice Copilot companion on `127.0.0.1` and prints its reply.
 - A hook that cannot reach the companion prints nothing and exits 0, and so does the
-  hook command itself when `voice-copilot-hook` is missing (`|| exit 0`). Antigravity
-  refuses a tool call whose hook fails, so the plugin never lets one fail.
+  hook command itself when `voice-copilot-hook` is missing (`|| exit 0`). Before agy
+  1.5.25 Antigravity refused a tool call whose hook failed, so the plugin never lets one fail.
 - It only ever refuses a tool call: when you paused the agent, sent it a message, or
   Supervisor+ held a dangerous command. It never approves one in your place.
 - It reads the session's transcript file, which the hook names, for the agent's words
