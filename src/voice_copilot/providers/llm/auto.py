@@ -79,9 +79,10 @@ class AutoCommentatorProvider(LLMProvider):
         if self._cli in CHOSEN_ONLY or (self._cli == agy_call.CLI and not self._chosen):
             # Said before the PATH check below: a watched session's name is no program at all.
             raise RuntimeError(
-                "Voice Copilot runs no model through Antigravity unless you choose it. Under "
-                "Commentator, set who the narrator and the supervisor run through: "
-                "Antigravity CLI, another CLI, or an API provider."
+                "Voice Copilot runs no model through Antigravity unless you choose it. In "
+                "Settings, Commentator, pick who the narrator and the supervisor run through: "
+                "Antigravity CLI, another CLI, or an API provider. Per-CLI override, row "
+                "antigravity, does it for Antigravity sessions only."
             )
         if self._cli and not self._binary:
             raise RuntimeError(

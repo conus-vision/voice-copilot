@@ -42,6 +42,7 @@ from voice_copilot.companion.runtime import (
     RuntimeInfo,
     clear_runtime,
     forget_old_session_switches,
+    is_switched_off,
     language,
     read_runtime,
     write_runtime,
@@ -61,7 +62,7 @@ from voice_copilot.providers import stt as _stt  # noqa: F401
 from voice_copilot.providers import tts as _tts  # noqa: F401
 from voice_copilot.providers.tts.base import TTSProvider, UnavailableTTS
 from voice_copilot.proxy.chat_commands import ChatCommands
-from voice_copilot.proxy.cli_catalog import CLI_CATALOG
+from voice_copilot.proxy.cli_catalog import CLI_CATALOG, CliCatalogEntry
 from voice_copilot.proxy.cli_shims import ResolvedCli, proxy_launch_settings, resolve_cli_for_vc
 from voice_copilot.proxy.server import (
     base_urls_for,
@@ -489,6 +490,9 @@ def vc_launch(
     tray: bool = typer.Option(True, "--tray/--no-tray"),
 ) -> None:
     """Launch NAME in a live terminal, auto-narrating via the proxy when NAME is known."""
+    plugin_cli = _plugin_narrated_cli(name)
+    if plugin_cli is not None:
+        raise typer.Exit(_run_plugin_narrated_cli(*plugin_cli, cli_args or []))
     asyncio.run(
         _run_vc(
             name=name,
@@ -501,6 +505,47 @@ def vc_launch(
             enable_tray=tray,
         )
     )
+
+
+def _plugin_narrated_cli(name: str) -> tuple[str, CliCatalogEntry] | None:
+    """The catalog entry for `name` if only its own plugin can narrate it (Antigravity)."""
+    for profile_id, meta in CLI_CATALOG.items():
+        if meta.kind == "plugin" and name in (profile_id, meta.command):
+            return profile_id, meta
+    return None
+
+
+def _run_plugin_narrated_cli(profile_id: str, meta: CliCatalogEntry, cli_args: list[str]) -> int:
+    """`vc antigravity`: run the CLI here, as it is, and let its plugin do the reporting.
+
+    The proxy sees nothing of its traffic, and a launch through it would silence the
+    plugin, so `vc` adds nothing but a check that the plugin is there to narrate.
+    """
+    import subprocess
+
+    binary = shutil.which(meta.command)
+    if binary is None:
+        console.print(f"[red]`{meta.command}` isn't on PATH.[/red] Get it: {meta.website_url}")
+        return 1
+    try:
+        connected = integrations.get(profile_id).installed()
+    except (KeyError, OSError):
+        connected = False
+    if not connected:
+        console.print(
+            f"[yellow]{meta.label}'s Voice Copilot plugin isn't connected, so nothing would "
+            f"narrate it.[/yellow] Run `voice-copilot integrate {profile_id}` (or "
+            "`voice-copilot setup`), then this again."
+        )
+        return 1
+    if is_switched_off():
+        console.print(
+            "Voice Copilot is off. Type `vc on` in the chat for this conversation, or "
+            "`vc on all` for every one."
+        )
+    else:
+        console.print(f"{meta.label} reports through its plugin: starting `{meta.command}`.")
+    return subprocess.call([binary, *cli_args])
 
 
 def _start_tts_driver(

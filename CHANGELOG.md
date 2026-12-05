@@ -16,6 +16,9 @@
   Antigravity session with nothing chosen says so and stays silent, because Antigravity's
   terms leave that call to you. Each run is stripped of tools and deleted from your saved
   conversations afterwards. See `docs/providers.md`.
+- The Launch tab lists Antigravity, with whether its plugin is connected and the command
+  that starts it; `vc antigravity` starts `agy` once the plugin is in. Per-CLI override can
+  hand one CLI's sessions to another CLI ("via claude"), and has a row for Antigravity.
 
 ### Fixed
 - **Codex picked a model it can't run.** With "Pick models automatically" on, the

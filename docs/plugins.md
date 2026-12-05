@@ -332,6 +332,16 @@ Voice Copilot runs no model through Antigravity unless you pick it: while it wat
 Antigravity session with Commentator on "the CLI it watches", it says so and stays silent
 until you choose who narrates. See [providers.md](providers.md#antigravity-cli).
 
+The panel's Launch tab lists Antigravity with whether its plugin is connected and the
+command that starts it, `agy`. It has no Launch button: there is nothing for the proxy to
+do, and a launch through it would silence the plugin. `vc antigravity` (or `vc agy`) checks
+that the plugin is connected and starts `agy` as it is.
+
+A `vc` command leaves a note for the model next to its answer: the panel shows it as
+"Hook Json PreInvocation". It is needed. The command itself stays in the conversation, and
+without the note the model took it for a shell command on the next turn ("Go ahead."): 3 runs
+of 3, against none of 3 with it.
+
 Checked with the real CLI and the plugin installed with `agy plugin install`: the `vc`
 commands, the narration, both ways a message is handed over, and the pause. Each hook costs
 about 70 ms while Voice Copilot is off, three of them per tool call. Not checked: tool calls

@@ -79,7 +79,7 @@ def describe_cli_shims(
     for profile_id, meta in CLI_CATALOG.items():
         profile = _profile_from_config(cfg, profile_id)
         is_shell = meta.kind == "shell"
-        shim_path = None if is_shell else _shim_path(meta.command)
+        shim_path = None if meta.kind != "cli" else _shim_path(meta.command)
         profiles.append(
             {
                 "id": profile_id,
@@ -97,7 +97,12 @@ def describe_cli_shims(
                 "binary_path": profile.binary_path,
                 "proxy_url": f"http://{host}:{port}/*"
                 if is_shell
+                else None
+                if meta.kind == "plugin"
                 else _proxy_url_for(profile.provider, host=host, port=port),
+                "plugin_installed": _plugin_installed(profile_id)
+                if meta.kind == "plugin"
+                else None,
                 "resolved_binary": _resolve_launch_binary(meta, profile, shim_dir),
                 "shim_path": str(shim_path) if shim_path is not None else None,
                 "installed": bool(shim_path is not None and shim_path.exists()),
@@ -130,6 +135,7 @@ def install_cli_shim(
     _require_supported()
     meta = _meta_for(profile_id)
     _reject_shell_shim(meta)
+    _reject_plugin_cli(meta)
     profile = _profile_from_config(cfg, profile_id)
     shim_dir = proxy_shim_dir()
     resolved_binary = _resolve_binary_path(meta.command, profile.binary_path, shim_dir)
@@ -175,6 +181,7 @@ def restore_cli_shim(
     _require_supported()
     meta = _meta_for(profile_id)
     _reject_shell_shim(meta)
+    _reject_plugin_cli(meta)
     shim_path = _shim_path(meta.command)
     if shim_path.exists():
         shim_path.unlink()
@@ -208,6 +215,7 @@ def launch_cli_profile(
     """
     _require_supported()
     meta = _meta_for(profile_id)
+    _reject_plugin_cli(meta)
     profile = _profile_from_config(cfg, profile_id)
     resolved_binary = _resolve_launch_binary(meta, profile, proxy_shim_dir())
     if not resolved_binary:
@@ -568,6 +576,28 @@ def _missing_binary_message(meta: CliCatalogEntry) -> str:
     if meta.kind == "shell":
         return "could not find a shell to open; set a Binary override first"
     return f"could not resolve `{meta.command}` on PATH; set a Binary override first"
+
+
+def plugin_cli_note(meta: CliCatalogEntry) -> str:
+    """What to do instead of launching a CLI that only its plugin narrates."""
+    return (
+        f"{meta.label} is narrated by its Voice Copilot plugin, not the proxy: start "
+        f"`{meta.command}` or its app as usual. Not connected yet? Run `voice-copilot setup`."
+    )
+
+
+def _reject_plugin_cli(meta: CliCatalogEntry) -> None:
+    if meta.kind == "plugin":
+        raise RuntimeError(plugin_cli_note(meta))
+
+
+def _plugin_installed(profile_id: str) -> bool:
+    from voice_copilot.companion import integrations
+
+    try:
+        return integrations.get(profile_id).installed()
+    except Exception:  # no integration by that id, or a config file it can't read
+        return False
 
 
 def _reject_shell_shim(meta: CliCatalogEntry) -> None:

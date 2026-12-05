@@ -78,7 +78,8 @@ The commentator has two modes (`commentator.mode`):
 | `copilot-cli`    | default   | Shells out to the `copilot` binary (GitHub Copilot CLI), which manages its own auth. Default: `gpt-5-mini`. Superseded by `auto` for `vc copilot`. |
 
 Per-CLI overrides live under `commentator.per_cli.<cli>` (mode, provider,
-supervisor mode). See [supervisor.md](supervisor.md) for the Supervisor's own
+supervisor mode, and `narrator_cli` / `supervisor_cli`: another CLI that runs that CLI's
+narrator or supervisor, on its own login; the panel offers it as "via codex" and the like). See [supervisor.md](supervisor.md) for the Supervisor's own
 model and modes.
 
 ### Antigravity CLI
@@ -89,6 +90,10 @@ runs through" in the Commentator tab, or `vc model cli agy` and `vc review cli a
 never picks it, also while the session being watched is Antigravity's own: Voice Copilot then
 says that nothing is chosen and stays silent. Naming it for the narrator does not put the
 supervisor, the advisor or `vc talk` on it: those say the same until named too.
+
+To choose for Antigravity sessions only, use Per-CLI override, row `antigravity`: "via
+claude", "via agy" and the like for the narrator, and Supervisor via. The other CLIs keep
+their settings.
 
 The reason is Antigravity's terms. They allow "using the Antigravity CLI in headless mode" and
 calling it "as a tool or subagent from another harness", and forbid "repurposing the
