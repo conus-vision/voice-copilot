@@ -118,8 +118,23 @@ def test_nothing_is_ever_printed_to_allow_a_tool() -> None:
     assert antigravity.reply("PreToolUse", {}) is None
     assert antigravity.reply("PreToolUse", {"systemMessage": "Voice Copilot is connected."}) is None
     assert antigravity.reply("PostToolUse", {"systemMessage": "x"}) is None
-    assert antigravity.reply("SessionStart", {"systemMessage": "x"}) is None
     assert antigravity.reply("Stop", {"systemMessage": "x"}) is None
+
+
+def test_an_alert_is_shown_as_an_error_line_where_antigravity_can_show_one() -> None:
+    # No `terminationBehavior`: the run goes on, and the model never sees the line.
+    alert = {"systemMessage": "Voice Copilot, narrator: the model didn't answer in 60 s."}
+    line = {"errorMessage": {"userMessage": alert["systemMessage"]}}
+    assert antigravity.reply("SessionStart", alert) == {"injectSteps": [line]}
+    assert antigravity.reply("PreInvocation", alert) == {"injectSteps": [line]}
+    with_message = {
+        **alert,
+        "hookSpecificOutput": {"hookEventName": "ModelCall", "userMessage": "skip the README"},
+    }
+    assert antigravity.reply("PreInvocation", with_message) == {
+        "injectSteps": [line, {"userMessage": "skip the README"}]
+    }
+    assert "terminationBehavior" not in (antigravity.reply("PreInvocation", alert) or {})
 
 
 def test_a_refusal_is_a_deny_with_its_reason() -> None:
@@ -544,3 +559,58 @@ async def test_a_message_to_a_finished_agent_says_that_it_waits(tmp_path: Path) 
     )
     said = antigravity.reply("PreInvocation", answer)
     assert said is not None and "one more thing" in said["injectSteps"][0]["userMessage"]
+
+
+async def test_only_alerts_reach_antigravity_and_they_wait_for_a_model_call(tmp_path: Path) -> None:
+    # Antigravity shows a line for the user only as an error, and only at the start or before
+    # a model call: no greeting there, no answer, and an alert isn't lost at a tool call.
+    bus = EventBus()
+    _Tap(bus)
+    adapter = HookAdapter(bus, SessionRegistry(), hold_timeout_s=0.05, greeting=lambda: "connected")
+    path = tmp_path / "transcript_full.jsonl"
+    path.write_text("", encoding="utf-8")
+    started = await adapter.handle_hook("antigravity", _through(path, "SessionStart"))
+    assert antigravity.reply("SessionStart", started) is None  # no greeting as an "error"
+
+    adapter.notify("c1", "It is waiting for the tests.")  # an answer: not for this CLI
+    adapter.notify("c1", "Voice Copilot, narrator: no model chosen.", alert=True)
+    at_tool = await adapter.handle_hook(
+        "antigravity", _through(path, "PreToolUse", **_tool("read_file", {"Path": "a.py"}))
+    )
+    assert antigravity.reply("PreToolUse", at_tool) is None
+    at_model_call = await adapter.handle_hook(
+        "antigravity", _through(path, "PreInvocation", invocationNum=1)
+    )
+    assert antigravity.reply("PreInvocation", at_model_call) == {
+        "injectSteps": [
+            {"errorMessage": {"userMessage": "Voice Copilot, narrator: no model chosen."}}
+        ]
+    }
+    again = await adapter.handle_hook(
+        "antigravity", _through(path, "PreInvocation", invocationNum=2)
+    )
+    assert antigravity.reply("PreInvocation", again) is None  # shown once
+
+
+async def test_claude_code_still_gets_its_greeting_and_answers(tmp_path: Path) -> None:
+    adapter = HookAdapter(EventBus(), SessionRegistry(), greeting=lambda: "connected")
+    start = {"hook_event_name": "SessionStart", "session_id": "s", "source": "startup"}
+    assert (await adapter.handle_hook("claude", start) or {}).get("systemMessage") == "connected"
+    adapter.notify("s", "It is waiting for the tests.")
+    tool = {"hook_event_name": "PostToolUse", "session_id": "s", "tool_name": "Bash"}
+    assert (await adapter.handle_hook("claude", tool) or {}).get("systemMessage") == (
+        "It is waiting for the tests."
+    )
+
+
+@pytest.mark.usefixtures("_hook_env")
+def test_a_companion_that_wont_start_is_said_at_the_start_of_the_session(
+    monkeypatch: pytest.MonkeyPatch, capsys: Any
+) -> None:
+    def forward(cli: str, raw: bytes, event: object, timeout: float) -> bytes:
+        raise OSError("the companion did not start within 20 s")
+
+    monkeypatch.setattr(hook_forward, "_forward", forward)
+    out = json.loads(_run(monkeypatch, capsys, _native("SessionStart")))
+    (step,) = out["injectSteps"]
+    assert "not narrating this session" in step["errorMessage"]["userMessage"]

@@ -107,8 +107,12 @@ class CLIAdapter(ABC):
         self._paused = False
         return True
 
-    def notify(self, sid: str | None, text: str) -> None:  # noqa: B027
-        """Show this in the CLI, if there is a way to. The proxy has none between turns."""
+    def notify(self, sid: str | None, text: str, *, alert: bool = False) -> None:  # noqa: B027
+        """Show this in the CLI, if there is a way to. The proxy has none between turns.
+
+        `alert`: something went wrong (Voice Copilot's own error, a supervisor warning
+        nobody heard), as opposed to an answer or a greeting.
+        """
 
     @property
     def is_paused(self) -> bool:

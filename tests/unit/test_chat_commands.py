@@ -863,3 +863,33 @@ async def test_vc_send_passes_the_latest_open_note_and_vc_advice_is_saved(
     assert asked == [{"id": "n1", "action": "send"}]
     await w["center"].run("advice", ["auto"])
     assert w["saved"][-1].commentator.supervisor.advice == "auto"
+
+
+async def test_voice_copilots_own_error_goes_to_the_cli_once(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The panel's Trace has it too, but nobody may be looking there.
+    w = _center(monkeypatch)
+    await w["adapter"].handle_hook("claude", {"hook_event_name": "SessionStart", "session_id": "s"})
+    w["adapter"].take_notices("s")  # the greeting
+    watcher = asyncio.create_task(w["center"].watch())
+    await asyncio.sleep(0.01)
+    failed = {
+        "where": "llm",
+        "message": "The narrator's model returned no text.",
+        "session_id": "s",
+    }
+    for _ in range(3):  # a model that keeps failing says so once
+        await w["bus"].publish(Event(kind=EventKind.ERROR, source="commentator", payload=failed))
+    review = {"where": "supervisor", "message": "no answer", "session_id": "s"}
+    await w["bus"].publish(
+        Event(kind=EventKind.ERROR, source="commentator.supervisor", payload=review)
+    )
+    agent_side = {"where": "deliver", "message": "Session ended before delivery", "session_id": "s"}
+    await w["bus"].publish(Event(kind=EventKind.ERROR, source="hooks.claude", payload=agent_side))
+    await asyncio.sleep(0.01)
+    watcher.cancel()
+    assert w["adapter"].take_notices("s") == [
+        "Voice Copilot, narrator: The narrator's model returned no text.",
+        "Voice Copilot, supervisor: no answer",
+    ]

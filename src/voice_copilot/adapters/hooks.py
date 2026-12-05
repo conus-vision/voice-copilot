@@ -92,6 +92,13 @@ _EXIT_CODE_IN_TRANSCRIPT = {"codex"}
 #: CLIs whose hooks carry no tool output at all: it is in the transcript, under the step
 #: number the hook names, once the agent goes on to its next model call.
 _OUTPUT_IN_TRANSCRIPT = {"antigravity"}
+
+#: CLIs that can show the user a line only as an error, and only at some hooks: there an
+#: answer or a greeting would read as a failure, so only alerts are shown, and they wait
+#: for a hook that can carry them (Antigravity: before a model call, or at the start).
+_ALERTS_ONLY: dict[str, frozenset[str]] = {
+    "antigravity": frozenset({"SessionStart", "UserPromptSubmit", MODEL_CALL}),
+}
 _TOOL_HOOKS = ("PreToolUse", "PostToolUse", "PostToolUseFailure")
 
 #: A plugin polling for mail is alive if it did so this recently. Past that it was
@@ -258,11 +265,12 @@ class HookAdapter(CLIAdapter):
         await self._announce_delivery(sid, f"hooks.{cli}", "\n\n".join(pending), "plugin")
         return pending
 
-    def notify(self, sid: str | None, text: str) -> None:
+    def notify(self, sid: str | None, text: str, *, alert: bool = False) -> None:
         """Show this in the session's CLI as soon as it has a way to."""
         session = self._sessions.get(sid or self._registry.get_active_id() or "")
-        if session is not None:
-            session.notices.append(text)
+        if session is None or (session.cli in _ALERTS_ONLY and not alert):
+            return
+        session.notices.append(text)
 
     def take_notices(self, sid: str) -> list[str]:
         session = self._sessions.get(sid)
@@ -474,9 +482,11 @@ class HookAdapter(CLIAdapter):
         if event == "SessionEnd":
             await self._detach(sid, source)
         self._sync_active_cli()
-        if event == "SessionStart" and self._greeting is not None:
+        shown_at = _ALERTS_ONLY.get(cli)
+        if event == "SessionStart" and self._greeting is not None and shown_at is None:
             session.notices.insert(0, self._greeting())
-        if session.notices and event != "SessionEnd" and not session.has_mail_reader:
+        can_show = event != "SessionEnd" if shown_at is None else event in shown_at
+        if session.notices and can_show and not session.has_mail_reader:
             reply = {**(reply or {}), "systemMessage": "\n".join(session.notices)}
             session.notices = []
         return reply

@@ -13,9 +13,18 @@ voice-copilot setup
 
 By hand: `agy plugin install <path to this folder>`.
 
-Type `vc` as the whole message for the list of commands. Antigravity can only stop a
-message from reaching the model by ending the run with an error, so the answer to a
-`vc` command is shown as an error line. That is the answer, not a failure.
+Type `vc` as the whole message for the list of commands.
+
+**Why the answer says Error.** A `vc` command must not reach the model. Antigravity has
+no hook for a submitted prompt, so the plugin catches it just before the model call, and
+the only way to stop there is to end the run, which can show you text only as an error.
+So `vc status` answers `Error Voice Copilot is on...`: the command worked, and nothing
+failed. The grey "Hook Json PreInvocation" block next to it tells the model to leave
+the command alone on the next turn; without it the model tried to run it.
+
+Voice Copilot's own errors (a narrator's model that failed or wasn't chosen, say) show
+up the same way, once per session, before the agent's next model call. The model doesn't
+see them, and the agent carries on.
 
 ## What it does on your machine
 

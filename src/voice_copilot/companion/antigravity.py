@@ -16,9 +16,9 @@ Checked against agy 1.5.19 to 1.5.25 on Windows (see docs/plugins.md):
   where a message from the user joins the turn as a real user message (`injectSteps`).
 * `PostToolUse` carries no output. The tool's result is in the transcript, under the
   step number both tool hooks name, by the next model call (`adapters/hooks.py`).
-* There is no hook for the end of a session and no place to show the user a line
-  without the model reading it, so notices are dropped here and not injected: the
-  supervisor's words don't belong in the agent's context.
+* There is no hook for the end of a session. A line for the user alone can only be an
+  error's (`errorMessage`), shown before a model call or at the start of a session, so
+  only alerts go there (`adapters/hooks.py`); the model doesn't see them.
 
 Imported by the hook process, which runs on every tool call: standard library only.
 """
@@ -119,18 +119,33 @@ def reply(native: Any, answer: dict[str, Any] | None) -> dict[str, Any] | None:
         if answer.get("decision") == "block":
             return {"decision": "continue", "reason": str(answer.get("reason") or "")}
         return None
-    if native == "PreInvocation":
-        if answer.get("decision") == "block":
-            # A `vc` word. The only way to keep it from the model is to end the run, and
-            # the only words the user is then shown are an error's.
-            return {
-                "injectSteps": [
-                    {"systemMessage": {"systemMessage": _HANDLED}},
-                    {"errorMessage": {"userMessage": str(answer.get("reason") or "")}},
-                ],
-                "terminationBehavior": "terminate",
-            }
+    if native == "PreInvocation" and answer.get("decision") == "block":
+        # A `vc` word. The only way to keep it from the model is to end the run, and
+        # the only words the user is then shown are an error's.
+        return {
+            "injectSteps": [
+                {"systemMessage": {"systemMessage": _HANDLED}},
+                {"errorMessage": {"userMessage": str(answer.get("reason") or "")}},
+            ],
+            "terminationBehavior": "terminate",
+        }
+    if native in ("PreInvocation", "SessionStart"):
+        steps = _shown(answer)
         said = specific.get("userMessage") or specific.get("additionalContext")
-        if isinstance(said, str) and said.strip():
-            return {"injectSteps": [{"userMessage": said}]}
+        if native == "PreInvocation" and isinstance(said, str) and said.strip():
+            steps.append({"userMessage": said})
+        return {"injectSteps": steps} if steps else None
     return None
+
+
+def _shown(answer: dict[str, Any]) -> list[dict[str, Any]]:
+    """A line for the user alone (`systemMessage`), as the one kind Antigravity has.
+
+    An `errorMessage` step with no `terminationBehavior` shows the line and lets the run
+    go on, and the model doesn't see it (measured on agy 1.5.25). So only Voice Copilot's
+    alerts are sent here: its own errors, a supervisor warning nobody heard.
+    """
+    text = answer.get("systemMessage")
+    if not isinstance(text, str) or not text.strip():
+        return []
+    return [{"errorMessage": {"userMessage": text}}]

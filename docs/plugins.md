@@ -152,6 +152,12 @@ If the panel is closed, a supervisor's warning goes to the CLI's chat instead, s
 Claude Code, Pi and oh-my-pi show it at once. Codex shows it with its next hook, which after the
 last turn means your next prompt. Through the proxy there is no way to show it between turns.
 
+Voice Copilot's own errors go to the chat too, panel or not: a narrator's, supervisor's or
+advisor's model that failed or wasn't chosen, a voice that couldn't speak. Each is shown once
+per session, as `Voice Copilot, narrator: ...`, so a model that keeps failing doesn't print the
+same line after every step. The panel's Trace keeps every one. Errors about the agent itself (a
+message that couldn't be delivered, a pause let go) stay in the panel.
+
 ### Through the proxy
 
 A CLI launched with `vc <cli>` takes the same words. The proxy answers in the model's place: nothing
@@ -315,18 +321,19 @@ Antigravity IDE and app and the Antigravity extension for VS Code: they share
   1.5.25 lets it through. Every hook command ends in `|| exit 0`, so an older `agy` keeps
   working with `voice-copilot` uninstalled. A refusal is an answer, not a failure:
   `{"decision": "deny"}` with exit code 0, which is how the plugin refuses.
-- `vc` words are caught before the first model call of a prompt. The only way to keep a message
-  from the model there is to end the run, and the only words shown to you then are an error's.
-  So the answer to `vc status` reads `error: Voice Copilot is on...`. That is the answer.
+- The answer to a `vc` command is shown as an error, though nothing failed: see *Why a `vc`
+  answer says Error* below.
 - Your message joins a running turn as your own message at the agent's next model call, or
   stops the tool call that is about to run, whichever comes first. Measured on agy 1.5.21 and
   1.5.25 with `gemini-4-hydrogen-low`: acted on in 3 runs of 3 by each route, each time.
 - The hooks carry neither the agent's words nor what a tool printed. Both come from the
   session's transcript, and a tool's result is there by the agent's next model call, so it
   reaches the narrator one step late.
-- There is no hook for the end of a session, and nothing can be shown to you without the model
-  reading it. So there is no "connected" line, and answers to `vc ask` are heard and shown in
-  the panel only.
+- There is no hook for the end of a session, and the only line a hook can show you alone is an
+  error's. So there is no "connected" line, and answers to `vc ask` are heard and shown in the
+  panel only. Voice Copilot's own errors and the supervisor's warnings are shown, as Error
+  lines, before the agent's next model call or at the start of a session; the model doesn't see
+  them, and the run goes on.
 
 Voice Copilot runs no model through Antigravity unless you pick it: while it watches an
 Antigravity session with Commentator on "the CLI it watches", it says so and stays silent
@@ -337,10 +344,28 @@ command that starts it, `agy`. It has no Launch button: there is nothing for the
 do, and a launch through it would silence the plugin. `vc antigravity` (or `vc agy`) checks
 that the plugin is connected and starts `agy` as it is.
 
-A `vc` command leaves a note for the model next to its answer: the panel shows it as
-"Hook Json PreInvocation". It is needed. The command itself stays in the conversation, and
-without the note the model took it for a shell command on the next turn ("Go ahead."): 3 runs
-of 3, against none of 3 with it.
+#### Why a `vc` answer says Error
+
+You type `vc status`, and Antigravity shows `Error Voice Copilot is on...` in the VS Code panel
+and the IDE, or `error: Voice Copilot is on...` with exit code 3 from `agy -p`. The command
+worked: the error line is its answer. Antigravity leaves no other way:
+
+- A `vc` command must not reach the model. Claude Code and Codex have a hook for a submitted
+  prompt that can drop it quietly (`UserPromptSubmit`); Antigravity has none. Asked to install
+  a Claude Code plugin with one, `agy` says "UserPromptSubmit hooks skipped: there is no
+  UserPromptSubmit event".
+- The nearest hook runs just before the model is called (`PreInvocation`), and the only way it
+  can keep the model from the message is to end the run.
+- A hook that ends the run can show you text only as an error (`errorMessage`). There is no way
+  to answer as the agent, or with a plain notice.
+
+Next to the answer the panel shows a grey block, "Hook Json PreInvocation": a note for the
+model that the message was a command for Voice Copilot and has been answered. It is needed.
+The command itself stays in the conversation, and without the note the model took it for a
+shell command on the next turn ("Go ahead."): 3 runs of 3, against none of 3 with it.
+
+Other CLIs answer a `vc` command as a plain line. If Google adds a prompt hook, the plugin can
+do the same here.
 
 Checked with the real CLI and the plugin installed with `agy plugin install`: the `vc`
 commands, the narration, both ways a message is handed over, and the pause. Each hook costs

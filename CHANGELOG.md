@@ -19,6 +19,10 @@
 - The Launch tab lists Antigravity, with whether its plugin is connected and the command
   that starts it; `vc antigravity` starts `agy` once the plugin is in. Per-CLI override can
   hand one CLI's sessions to another CLI ("via claude"), and has a row for Antigravity.
+- **Voice Copilot's own errors in the agent's chat.** A narrator's, supervisor's or
+  advisor's model that failed or wasn't chosen, or a voice that couldn't speak, is now said
+  in the CLI's chat once per session, not only in the panel's Trace. Antigravity shows these
+  and the supervisor's warnings as Error lines that the model doesn't see.
 
 ### Fixed
 - **Codex picked a model it can't run.** With "Pick models automatically" on, the

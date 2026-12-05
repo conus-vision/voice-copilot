@@ -47,6 +47,11 @@ _LISTED_MODELS = 30
 _DETAIL_TO_IMPORTANCE = {"low": "high", "normal": "normal", "high": "low"}
 _IMPORTANCE_TO_DETAIL = {v: k for k, v in _DETAIL_TO_IMPORTANCE.items()}
 
+#: Errors of Voice Copilot itself, by the `source` of their event: these go to the agent's
+#: chat as well as the panel, as nobody may be looking at the panel's Trace. Errors about
+#: the agent (a message that couldn't be delivered, a pause let go) stay in the panel.
+_OWN_ERRORS = ("commentator", "tts.", "stt.")
+
 #: Who needs a key, for models named `<provider>/<model>`. Ollama needs none.
 _KEYS = {"anthropic": "ANTHROPIC_API_KEY", "openai": "OPENAI_API_KEY"}
 
@@ -178,6 +183,8 @@ _TEXTS: dict[str, dict[str, Any]] = {
         "no_session": "No session is attached yet, so there is nothing to look at.",
         "answer_failed": "Couldn't get an answer: {error}",
         "warned": "Voice Copilot's supervisor: {message}",
+        "failed_own": "Voice Copilot, {who}: {message}",
+        "who_failed": {"llm": "narrator", "tts": "voice", "stt": "speech input"},
         "test_line": "Voice Copilot is connected. This is how it sounds.",
         "tested": "You should hear a test line now. If not, click in the panel's tab once.",
         "unknown": "Voice Copilot doesn't know that command. For the list, type vc",
@@ -308,6 +315,14 @@ _TEXTS: dict[str, dict[str, Any]] = {
         "no_session": "К сессии ещё ничего не подключено, смотреть не на что.",
         "answer_failed": "Не удалось получить ответ: {error}",
         "warned": "Супервизор Voice Copilot: {message}",
+        "failed_own": "Voice Copilot, {who}: {message}",
+        "who_failed": {
+            "llm": "рассказчик",
+            "supervisor": "супервизор",
+            "advisor": "советник",
+            "tts": "голос",
+            "stt": "распознавание речи",
+        },
         "test_line": "Voice Copilot подключён. Так звучит его голос.",
         "tested": "Сейчас должна прозвучать пробная фраза. Если нет, кликните один раз во вкладке панели.",
         "unknown": "Voice Copilot не знает такой команды. Список: vc",
@@ -340,6 +355,9 @@ class CommandCenter:
         #: Whether a late answer can be shown in the CLI, not just heard and shown in the panel.
         self._chat_replies = chat_replies
         self._answers: set[asyncio.Task[None]] = set()
+        #: Errors already shown in a session's chat: each once, or a model that keeps
+        #: failing would print the same line after every step.
+        self._errors_shown: set[tuple[str, str, str]] = set()
         #: What the panel last reported, and what it should apply once it opens.
         self._panel: dict[str, Any] = {"playback_rate": 1.2, "volume": 100, "muted": False}
         self._state.panel_overrides = {}
@@ -391,7 +409,9 @@ class CommandCenter:
                     and not self._hub.has_clients()
                 ):
                     message = self._say("warned", message=payload.get("message"))
-                    self._adapter.notify(payload.get("session_id"), message)
+                    self._adapter.notify(payload.get("session_id"), message, alert=True)
+                elif event.kind is EventKind.ERROR and event.source.startswith(_OWN_ERRORS):
+                    self._show_own_error(payload)
                 elif (
                     event.kind is EventKind.SUPERVISOR_DANGER
                     and payload.get("wait_s")
@@ -399,6 +419,21 @@ class CommandCenter:
                 ):
                     # A command waits for an answer and no panel is open to give it.
                     await asyncio.to_thread(webbrowser.open, self._panel_url + "/")
+
+    def _show_own_error(self, payload: dict[str, Any]) -> None:
+        """Put an error of Voice Copilot's own in the agent's chat, once per session."""
+        message = str(payload.get("message") or "").strip()
+        if not message:
+            return
+        where = str(payload.get("where") or "")
+        sid = payload.get("session_id") or self._active_session()
+        key = (str(sid or ""), where, message)
+        if key in self._errors_shown:
+            return
+        self._errors_shown.add(key)
+        names = _TEXTS.get(self._language, _TEXTS["en"]).get("who_failed", {})
+        who = names.get(where) or _TEXTS["en"]["who_failed"].get(where) or where or "error"
+        self._adapter.notify(sid, self._say("failed_own", who=who, message=message), alert=True)
 
     # -------------------------------------------------------------- the panel
 
