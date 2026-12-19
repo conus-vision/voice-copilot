@@ -140,7 +140,7 @@ Harness and Antigravity you have, asks to turn itself on, and plays a test line.
 
 **2. Start your CLI the way you always do**, and give it a task.
 
-*Expected:* it says `Voice Copilot is connected. For the list of commands, type vc`,
+*Expected:* except in Antigravity, it says `Voice Copilot is connected. For the list of commands, type vc`,
 and within a few seconds you **hear** what the agent is doing. The panel's **Trace**
 tab shows every event, line and verdict.
 
@@ -154,6 +154,23 @@ press **Launch** next to a CLI on the panel's Launch tab, which needs no env var
 > agent path is reworked. Narration, the launcher and the trace work as usual.
 > To turn voice input back on, set `voice_input: {enabled: true}` in the config
 > file (`voice-copilot config` prints its path).
+
+## Talk to Voice Copilot
+
+In a chat with the plugin, type `vc talk Which tests failed?` and follow up with
+`vc talk What would you check first?`. Voice Copilot reads the answer aloud and
+remembers the conversation. If it offers to pass an instruction to the agent,
+review the exact wording and reply with `vc talk yes` to send it.
+
+Use `vc talk on` to include the project's layout, dependencies and recent commits.
+When the project folder is known, Voice Copilot also keeps notes and a conversation
+log under its local config folder. `vc talk off` returns to session context only.
+See [partner mode](https://github.com/conus-vision/voice-copilot/blob/main/docs/partner-mode.md)
+for what gets saved and how to edit it.
+
+In Antigravity, choose a narrator in the Commentator tab. A direct `vc` command
+shows its reply on an Error line even when it succeeds. [The plugin guide](https://github.com/conus-vision/voice-copilot/blob/main/docs/plugins.md)
+explains why.
 
 ## Who it's for
 

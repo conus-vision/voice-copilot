@@ -1,8 +1,14 @@
 # Changelog
 
-## Unreleased
+## 0.5.0 — 2026-12-20
 
 ### Added
+- **Talk to Voice Copilot** with `vc talk <words>`. Ask a follow-up question, hear
+  the answer and decide whether to pass a suggestion to the agent. `vc talk on`
+  adds project context and local notes between sessions when the folder is known.
+  Input for this conversation is typed. See [partner mode](https://github.com/conus-vision/voice-copilot/blob/main/docs/partner-mode.md).
+- The narrator and talker use the Claude CLI's `haiku` alias. The advisor and final
+  review use low reasoning effort by default on Claude to reduce cost.
 - **Antigravity.** `voice-copilot setup` now connects Google Antigravity too, with one
   plugin for the `agy` CLI, the IDE, the app and the VS Code extension. It narrates the
   session with what the tools printed, holds or refuses a tool call, takes the `vc`
@@ -25,6 +31,12 @@
   and the supervisor's warnings as Error lines that the model doesn't see.
 
 ### Fixed
+- **Antigravity could get stuck repeating a command** after a script finished.
+  A resumed run with an old `vc on` now leaves the switch alone and emits no
+  error or termination request. A new `vc off` still works.
+- **Codex defaults that have disappeared from the installed CLI's catalog** now
+  use an available model for narration, conversation and supervision. Models
+  you picked explicitly stay as configured.
 - **Codex picked a model it can't run.** With "Pick models automatically" on, the
   supervisor's model came from `~/.codex/models_cache.json`, which every Codex on
   the machine rewrites. After the newer desktop app wrote it, the strongest entry
