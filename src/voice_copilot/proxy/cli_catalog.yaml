@@ -175,6 +175,21 @@ qwen:
   icon: QW
   accent: "#7c3aed"
 
+antigravity:
+  label: Antigravity
+  command: agy
+  kind: plugin
+  description: Google's agent, in the terminal (agy), its IDE and VS Code
+  website_url: https://antigravity.google/
+  # Its model traffic goes to Google under its own sign-in, whatever the base
+  # URL says, so a launch through the proxy would narrate nothing. Its plugin
+  # reports from every surface instead (`voice-copilot setup`).
+  proxy_note: >-
+    Talks only to Google, so the proxy sees none of it. Its plugin narrates the
+    terminal, the IDE and the VS Code panel: start them as usual.
+  icon: AG
+  accent: "#4285f4"
+
 gemini:
   label: Gemini CLI
   command: gemini

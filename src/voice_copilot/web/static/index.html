@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
-  <title>Voice Copilot - 0.4.0 alpha</title>
+  <title>Voice Copilot - 0.5.0 alpha</title>
   <link rel="preload" href="/static/fonts/material-symbols-rounded.woff2" as="font" type="font/woff2" crossorigin />
   <link rel="stylesheet" href="/static/style.css" />
   <link rel="icon" href="/static/favicon.svg" type="image/svg+xml" />
@@ -198,6 +198,7 @@
               <option value="claude">Claude Code, on its own login</option>
               <option value="codex">Codex, on its own login</option>
               <option value="gemini">Gemini CLI, on its own login</option>
+              <option value="agy">Antigravity CLI, on its own login</option>
               <option value="copilot">GitHub Copilot CLI, on its own login</option>
               <option value="opencode">OpenCode, on its own login</option>
               <option value="pi">Pi, on its own login</option>
@@ -209,12 +210,13 @@
               <option value="claude">Claude Code, on its own login</option>
               <option value="codex">Codex, on its own login</option>
               <option value="gemini">Gemini CLI, on its own login</option>
+              <option value="agy">Antigravity CLI, on its own login</option>
               <option value="copilot">GitHub Copilot CLI, on its own login</option>
               <option value="opencode">OpenCode, on its own login</option>
               <option value="pi">Pi, on its own login</option>
             </select>
           </label>
-          <p class="hint">A second opinion from another vendor: Codex can supervise Claude Code and the other way round, each on the subscription you are already logged in with. The CLI has to be installed.</p>
+          <p class="hint">A second opinion from another vendor: Codex can supervise Claude Code and the other way round, each on the subscription you are already logged in with. The CLI has to be installed. Antigravity is used only when picked here, for each of the two separately: its terms allow its CLI in headless mode and forbid making it a model backend for another tool, so that choice is yours.</p>
           <label class="row">
             <input type="checkbox" name="commentator.auto_tier_models" />
             Pick models automatically: weakest for the narrator, strongest for the supervisor
@@ -243,7 +245,7 @@
             Narrate only when a voice-copilot window is focused
           </label>
           <h3 class="section-title">Per-CLI override</h3>
-          <p class="hint">Narrator and supervisor per CLI. "default" uses the settings above; models are optional.</p>
+          <p class="hint">Narrator and supervisor per CLI. "default" uses the settings above; models are optional. "via codex" and the like: that CLI narrates this one's sessions, on its own login. Antigravity has no "current": nothing runs through it unless you pick agy here or above.</p>
           <div class="per-cli-head" aria-hidden="true"><span></span><span>Narrator</span><span>Narrator model</span><span>Mode</span><span>Supervisor model</span><span>Supervisor via</span></div>
           <div id="commentator-per-cli"></div>
         </details>
@@ -436,7 +438,7 @@ copilot login
       <h3 class="section-title">About</h3>
       <div class="about-hero">
         <h2>Voice Copilot</h2>
-        <p class="about-version">Version 0.4.0 alpha</p>
+        <p class="about-version">Version 0.5.0 alpha</p>
         <p class="about-copy">Voice Copilot is a listening-first companion for coding agents. A parallel commentator LLM analyzes what a coding agent is doing so you can mainly listen, optionally read the trace, and intervene at the right moment with less cognitive load. It is not prompt dictation or raw playback of model output. We are open to collaboration and to growing the project together.</p>
         <p class="about-copy" data-voice-note>Voice input (push-to-talk questions back into the agent) is temporarily switched off in this build while that flow is reworked — narration and the launcher are unaffected.</p>
       </div>
@@ -461,7 +463,7 @@ copilot login
   <footer class="app-footer">
     <div class="app-footer__content">
       <span>Voice Copilot</span>
-      <span>Version 0.4.0 alpha</span>
+      <span>Version 0.5.0 alpha</span>
       <span>Author: Volodymyr Moskvin</span>
       <span>Website: <a class="app-footer__link" href="https://voice-copilot.conus.vision/" target="_blank" rel="noreferrer noopener">voice-copilot.conus.vision</a></span>
       <span>Conus Vision - <a class="app-footer__link" href="https://conus.vision" target="_blank" rel="noreferrer noopener">https://conus.vision</a></span>

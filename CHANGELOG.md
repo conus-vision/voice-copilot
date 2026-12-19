@@ -1,8 +1,42 @@
 # Changelog
 
-## Unreleased
+## 0.5.0 — 2026-12-20
+
+### Added
+- **Talk to Voice Copilot** with `vc talk <words>`. Ask a follow-up question, hear
+  the answer and decide whether to pass a suggestion to the agent. `vc talk on`
+  adds project context and local notes between sessions when the folder is known.
+  Input for this conversation is typed. See [partner mode](https://github.com/conus-vision/voice-copilot/blob/main/docs/partner-mode.md).
+- The narrator and talker use the Claude CLI's `haiku` alias. The advisor and final
+  review use low reasoning effort by default on Claude to reduce cost.
+- **Antigravity.** `voice-copilot setup` now connects Google Antigravity too, with one
+  plugin for the `agy` CLI, the IDE, the app and the VS Code extension. It narrates the
+  session with what the tools printed, holds or refuses a tool call, takes the `vc`
+  commands, and hands your message to a running agent as your own at its next model call.
+  Antigravity can stop a message from reaching the model only by ending the run, so the
+  answer to a `vc` command is shown as an error line, and there is no "connected" line at
+  the start of a session. See `docs/plugins.md`.
+- **Antigravity CLI as the narrator's or the supervisor's model**, on your Antigravity
+  login, only when you pick it: "runs through: Antigravity CLI" in the Commentator tab, or
+  `vc model cli agy` and `vc review cli agy`. `auto` never picks it, and a watched
+  Antigravity session with nothing chosen says so and stays silent, because Antigravity's
+  terms leave that call to you. Each run is stripped of tools and deleted from your saved
+  conversations afterwards. See `docs/providers.md`.
+- The Launch tab lists Antigravity, with whether its plugin is connected and the command
+  that starts it; `vc antigravity` starts `agy` once the plugin is in. Per-CLI override can
+  hand one CLI's sessions to another CLI ("via claude"), and has a row for Antigravity.
+- **Voice Copilot's own errors in the agent's chat.** A narrator's, supervisor's or
+  advisor's model that failed or wasn't chosen, or a voice that couldn't speak, is now said
+  in the CLI's chat once per session, not only in the panel's Trace. Antigravity shows these
+  and the supervisor's warnings as Error lines that the model doesn't see.
 
 ### Fixed
+- **Antigravity could get stuck repeating a command** after a script finished.
+  A resumed run with an old `vc on` now leaves the switch alone and emits no
+  error or termination request. A new `vc off` still works.
+- **Codex defaults that have disappeared from the installed CLI's catalog** now
+  use an available model for narration, conversation and supervision. Models
+  you picked explicitly stay as configured.
 - **Codex picked a model it can't run.** With "Pick models automatically" on, the
   supervisor's model came from `~/.codex/models_cache.json`, which every Codex on
   the machine rewrites. After the newer desktop app wrote it, the strongest entry

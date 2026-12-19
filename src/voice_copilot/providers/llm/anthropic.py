@@ -17,9 +17,7 @@ _TIMEOUT_S = 60.0
 class AnthropicProvider(LLMProvider):
     name = "anthropic"
 
-    def __init__(
-        self, model: str = "claude-haiku-4-5-20251001", api_key: str | None = None
-    ) -> None:
+    def __init__(self, model: str = "claude-haiku-5-5", api_key: str | None = None) -> None:
         self._model = model
         self._api_key = api_key or get_secret("ANTHROPIC_API_KEY")
         self._client: Any = None

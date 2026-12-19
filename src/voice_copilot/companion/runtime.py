@@ -86,10 +86,11 @@ def forget_old_session_switches(*, older_than_s: float = 7 * 24 * 3600.0) -> Non
     from contextlib import suppress
     from time import time
 
-    with suppress(OSError):
-        for path in (runtime_dir() / "sessions").iterdir():
-            if time() - path.stat().st_mtime > older_than_s:
-                path.unlink(missing_ok=True)
+    for folder in ("sessions", "antigravity-commands"):
+        with suppress(OSError):
+            for path in (runtime_dir() / folder).iterdir():
+                if time() - path.stat().st_mtime > older_than_s:
+                    path.unlink(missing_ok=True)
 
 
 def language() -> str:

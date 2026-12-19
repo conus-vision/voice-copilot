@@ -679,6 +679,21 @@ _INTEGRATIONS: list[Integration] = [
         binary="dsh",
         record=(".dsh", "profiles"),
     ),
+    BundledPlugin(
+        id="antigravity",
+        label="Antigravity",
+        method="plugin, connected by `voice-copilot setup`",
+        gives="your prompts, the answer, tool calls with results",
+        controls=("pause", "stop", "voice", "vc words"),
+        verified=True,
+        docs_url="https://antigravity.google/docs/hooks",
+        binary="agy",
+        record=(".gemini", "config", "plugins", "voice-copilot"),
+        marker="plugin.json",
+        notes="One plugin for the agy CLI, the IDE, the app and the VS Code extension. "
+        "A `vc` word is answered as an error line: Antigravity has no other way to keep "
+        "it from the model. No model runs through Antigravity unless you pick it.",
+    ),
     FileIntegration(
         id="opencode",
         label="OpenCode",

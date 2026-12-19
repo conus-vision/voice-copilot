@@ -7,7 +7,7 @@ from typing import Literal
 
 import yaml
 
-CliKind = Literal["cli", "shell"]
+CliKind = Literal["cli", "shell", "plugin"]
 
 
 @dataclass(frozen=True)
@@ -24,7 +24,9 @@ class CliCatalogEntry:
     #: substituted with this profile's route on the running proxy.
     launch_args: tuple[str, ...] = ()
     #: "cli" launches a binary; "shell" opens a plain terminal with every
-    #: proxy route exported, so anything started inside it is narrated.
+    #: proxy route exported, so anything started inside it is narrated;
+    #: "plugin" is a CLI the proxy can't see at all, narrated by its plugin
+    #: wherever it is started (Antigravity): nothing to launch or shim.
     kind: CliKind = "cli"
     #: 2-char monogram + badge colour for the launcher grid (no vendor logos).
     icon: str = ""
@@ -58,7 +60,7 @@ def load_cli_catalog() -> dict[str, CliCatalogEntry]:
             provider=str(payload.get("provider") or "openai"),
             base_url_env=str(payload.get("base_url_env") or "OPENAI_BASE_URL"),
             launch_args=tuple(str(a) for a in (payload.get("launch_args") or ())),
-            kind="shell" if kind == "shell" else "cli",
+            kind="shell" if kind == "shell" else "plugin" if kind == "plugin" else "cli",
             icon=str(payload.get("icon") or profile_id[:2].upper()),
             accent=str(payload.get("accent") or "#7aa2ff"),
             proxy_note=" ".join(str(payload.get("proxy_note") or "").split()),

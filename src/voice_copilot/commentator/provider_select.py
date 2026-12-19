@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import shutil
 
+from voice_copilot.commentator.cli_profiles import CHOSEN_ONLY, NARRATION_PROFILES
 from voice_copilot.commentator.model_catalog import model_tiers
 from voice_copilot.core.config import (
     CommentatorConfig,
@@ -23,6 +24,21 @@ def narrator_cli_for(cmt: CommentatorConfig, cli: str | None) -> str | None:
     return chosen if chosen and chosen != cli else None
 
 
+def _default_model(cmt: CommentatorConfig, cli: str | None, *, strong: bool = False) -> str | None:
+    """Keep the normal profile unless Codex itself no longer offers its model."""
+    if not cmt.auto_tier_models and cli != "codex":
+        return None
+    tiers = model_tiers(cli)
+    if tiers is None:
+        return None
+    if not cmt.auto_tier_models:
+        profile = NARRATION_PROFILES["codex"]
+        default = profile.strong_model if strong else profile.model
+        if tiers.source != "codex" or default in tiers.catalog:
+            return None
+    return tiers.strongest if strong else tiers.weakest
+
+
 def resolve_commentator_provider(
     cmt: CommentatorConfig, *, cli: str | None, binary: str | None
 ) -> ProviderConfig:
@@ -33,18 +49,16 @@ def resolve_commentator_provider(
         if override.mode != "default":
             effective = override.mode
         model = override.model
+    named = (override.narrator_cli if override is not None else None) or cmt.narrator_cli
     other = narrator_cli_for(cmt, cli)
     if other is not None:
         # Asked for by name, so it wins over `api`. Not found is the provider's error to
         # report when it runs, never a quiet switch back to the watched CLI.
         effective, cli, binary = "current", other, shutil.which(other)
-    if not model and cmt.auto_tier_models:
-        tiers = model_tiers(cli)
-        if tiers is not None:
-            model = tiers.weakest
-
     if effective == "api":
         return cmt.provider
+    if not model:
+        model = _default_model(cmt, cli)
 
     options: dict[str, str | int | float | bool] = {}
     if cli:
@@ -53,6 +67,9 @@ def resolve_commentator_provider(
         options["binary"] = binary
     if model:
         options["model"] = model
+    if named and named == cli:
+        # Named by the user, not just the CLI that happens to be watched: some run only then.
+        options["chosen"] = True
     return ProviderConfig(name="auto", options=options)
 
 
@@ -71,10 +88,10 @@ def resolve_supervisor(cmt: CommentatorConfig, *, cli: str | None) -> Supervisor
             sup.cli = override.supervisor_cli
     if sup.cli == cli:
         sup.cli = None  # the watched CLI is the default anyway
-    if not sup.model and cmt.auto_tier_models:
-        tiers = model_tiers(sup.cli or cli)
-        if tiers is not None:
-            sup.model = tiers.strongest
+    if not sup.model and (cmt.auto_tier_models or sup.mode != "off"):
+        mode = override.mode if override and override.mode != "default" else cmt.mode
+        inherited = narrator_cli_for(cmt, cli) or (cli if mode != "api" else None)
+        sup.model = _default_model(cmt, sup.cli or inherited, strong=True)
     return sup
 
 
@@ -99,6 +116,9 @@ def resolve_for_launch(
     effective = resolve_commentator_provider(cmt, cli=cli, binary=binary)
     commentator_cfg = cmt.model_copy(deep=True)
     commentator_cfg.provider = effective
+    talk = commentator_cfg.talk
+    if talk.cli == "codex" and not talk.model:
+        talk.model = _default_model(cmt, talk.cli)
     commentator_cfg.supervisor = resolve_supervisor(cmt, cli=cli)
     commentator_cfg.narrator = resolve_narrator(cmt, commentator_cfg.supervisor, cli=cli)
     status = commentator_status_text(effective, cli) if commentator_cfg.narrator else None
@@ -133,6 +153,11 @@ def commentator_status_text(provider: ProviderConfig, cli: str | None) -> str:
             return (
                 "Commentator: auto needs a vc-launched supported CLI — "
                 "pick a provider in the Commentator tab."
+            )
+        if target in CHOSEN_ONLY:
+            return (
+                f"Commentator: nothing runs through {str(target).capitalize()} unless you "
+                "choose it — pick who narrates in the Commentator tab"
             )
         model = provider.options.get("model")
         suffix = f", {model}" if model else ""

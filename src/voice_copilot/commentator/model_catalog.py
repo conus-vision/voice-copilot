@@ -50,7 +50,7 @@ class ModelTiers:
 #: Static tiers for CLIs without a readable catalog. `opus` rather than the
 #: narration profile's `sonnet`: the auto-tier checkbox asks for the strongest.
 _STATIC_TIERS: dict[str, tuple[str, str]] = {
-    "claude": ("claude-haiku-4-5-20251001", "opus"),
+    "claude": ("haiku", "opus"),
 }
 
 #: Codex catalog entries that are not general-purpose models.
@@ -171,7 +171,7 @@ def model_tiers(cli: str | None) -> ModelTiers | None:
                     "have been written by another Codex version",
                     path,
                 )
-        if len(ranked) >= 2:
+        if ranked:
             slugs = tuple(slug for _, slug in ranked)
             return ModelTiers(
                 weakest=_narrator_pick(slugs), strongest=slugs[0], source=source, catalog=slugs
@@ -190,6 +190,7 @@ _LIST_COMMANDS = {
     "pi": ("--list-models",),
     "omp": ("models", "ls", "--json"),
     "opencode": ("models",),
+    "agy": ("models",),
 }
 _ALIASES = {"claude": ("haiku", "sonnet", "opus")}
 _OLLAMA_TAGS = "http://127.0.0.1:11434/api/tags"
@@ -199,6 +200,9 @@ _LIST_TIMEOUT_S = 20.0
 def _parse_listing(cli: str, output: str) -> list[str]:
     if cli == "omp":
         return _parse_omp_listing(output)
+    if cli == "agy":
+        # `<id>\t<name as shown>` per line, under a "Fetching available models..." line.
+        return [line.split("\t", 1)[0].strip() for line in output.splitlines() if "\t" in line]
     rows = [line.split() for line in output.splitlines() if line.strip()]
     if cli == "opencode":
         return [row[0] for row in rows if "/" in row[0]]

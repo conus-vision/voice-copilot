@@ -47,6 +47,11 @@ _LISTED_MODELS = 30
 _DETAIL_TO_IMPORTANCE = {"low": "high", "normal": "normal", "high": "low"}
 _IMPORTANCE_TO_DETAIL = {v: k for k, v in _DETAIL_TO_IMPORTANCE.items()}
 
+#: Errors of Voice Copilot itself, by the `source` of their event: these go to the agent's
+#: chat as well as the panel, as nobody may be looking at the panel's Trace. Errors about
+#: the agent (a message that couldn't be delivered, a pause let go) stay in the panel.
+_OWN_ERRORS = ("commentator", "tts.", "stt.")
+
 #: Who needs a key, for models named `<provider>/<model>`. Ollama needs none.
 _KEYS = {"anthropic": "ANTHROPIC_API_KEY", "openai": "OPENAI_API_KEY"}
 
@@ -162,15 +167,24 @@ _TEXTS: dict[str, dict[str, Any]] = {
         "log_empty": "Nothing said yet.",
         "cost": (
             "So far: {narrator} narrator calls, {summary} summaries, {supervisor} reviews, "
-            "{question} questions. About {tokens_in}k tokens of prompts and {tokens_out}k of "
+            "{question} questions, {talk} turns of conversation. About {tokens_in}k tokens of prompts and {tokens_out}k of "
             "answers, from the text alone: a CLI adds its own prompt on top of each call."
         ),
         "asking": "Asking {model}. You'll hear the answer, and see it here.",
         "asking_proxy": "Asking {model}. You'll hear the answer, and see it in the panel.",
+        "talking": "VC is thinking ({model}). You'll hear it, and see it here.",
+        "talk_on": (
+            "Partner mode is on: VC sees the project's layout, dependencies and latest "
+            "commits, and so does its advisor. Talk with vc talk <words>; vc talk off ends it."
+        ),
+        "talk_off": "Partner mode is off. vc talk <words> still works, on the session alone.",
+        "talking_proxy": "VC is thinking ({model}). You'll hear it, and see it in the panel.",
         "check": "Having a look at the agent. Listen for the answer, or see the panel.",
         "no_session": "No session is attached yet, so there is nothing to look at.",
         "answer_failed": "Couldn't get an answer: {error}",
         "warned": "Voice Copilot's supervisor: {message}",
+        "failed_own": "Voice Copilot, {who}: {message}",
+        "who_failed": {"llm": "narrator", "tts": "voice", "stt": "speech input"},
         "test_line": "Voice Copilot is connected. This is how it sounds.",
         "tested": "You should hear a test line now. If not, click in the panel's tab once.",
         "unknown": "Voice Copilot doesn't know that command. For the list, type vc",
@@ -285,15 +299,30 @@ _TEXTS: dict[str, dict[str, Any]] = {
         "log_empty": "Пока ничего не сказано.",
         "cost": (
             "Пока: вызовов рассказчика {narrator}, сводок {summary}, проверок {supervisor}, "
-            "вопросов {question}. Примерно {tokens_in} тыс. токенов запросов и {tokens_out} тыс. "
+            "вопросов {question}, ходов разговора {talk}. Примерно {tokens_in} тыс. токенов запросов и {tokens_out} тыс. "
             "ответов, по одному только тексту: CLI добавляет к каждому вызову свой промпт."
         ),
         "asking": "Спрашиваю {model}. Ответ прозвучит и появится здесь.",
         "asking_proxy": "Спрашиваю {model}. Ответ прозвучит и появится в панели.",
+        "talking": "VC думает ({model}). Ответ прозвучит и появится здесь.",
+        "talk_on": (
+            "Режим напарника включён: VC видит устройство проекта, зависимости и последние "
+            "коммиты, его советник тоже. Говорите через vc talk <слова>, выключить: vc talk off."
+        ),
+        "talk_off": "Режим напарника выключен. vc talk <слова> работает и дальше, но только по сессии.",
+        "talking_proxy": "VC думает ({model}). Ответ прозвучит и появится в панели.",
         "check": "Смотрю на агента. Слушайте ответ или смотрите панель.",
         "no_session": "К сессии ещё ничего не подключено, смотреть не на что.",
         "answer_failed": "Не удалось получить ответ: {error}",
         "warned": "Супервизор Voice Copilot: {message}",
+        "failed_own": "Voice Copilot, {who}: {message}",
+        "who_failed": {
+            "llm": "рассказчик",
+            "supervisor": "супервизор",
+            "advisor": "советник",
+            "tts": "голос",
+            "stt": "распознавание речи",
+        },
         "test_line": "Voice Copilot подключён. Так звучит его голос.",
         "tested": "Сейчас должна прозвучать пробная фраза. Если нет, кликните один раз во вкладке панели.",
         "unknown": "Voice Copilot не знает такой команды. Список: vc",
@@ -326,6 +355,9 @@ class CommandCenter:
         #: Whether a late answer can be shown in the CLI, not just heard and shown in the panel.
         self._chat_replies = chat_replies
         self._answers: set[asyncio.Task[None]] = set()
+        #: Errors already shown in a session's chat: each once, or a model that keeps
+        #: failing would print the same line after every step.
+        self._errors_shown: set[tuple[str, str, str]] = set()
         #: What the panel last reported, and what it should apply once it opens.
         self._panel: dict[str, Any] = {"playback_rate": 1.2, "volume": 100, "muted": False}
         self._state.panel_overrides = {}
@@ -377,7 +409,9 @@ class CommandCenter:
                     and not self._hub.has_clients()
                 ):
                     message = self._say("warned", message=payload.get("message"))
-                    self._adapter.notify(payload.get("session_id"), message)
+                    self._adapter.notify(payload.get("session_id"), message, alert=True)
+                elif event.kind is EventKind.ERROR and event.source.startswith(_OWN_ERRORS):
+                    self._show_own_error(payload)
                 elif (
                     event.kind is EventKind.SUPERVISOR_DANGER
                     and payload.get("wait_s")
@@ -385,6 +419,21 @@ class CommandCenter:
                 ):
                     # A command waits for an answer and no panel is open to give it.
                     await asyncio.to_thread(webbrowser.open, self._panel_url + "/")
+
+    def _show_own_error(self, payload: dict[str, Any]) -> None:
+        """Put an error of Voice Copilot's own in the agent's chat, once per session."""
+        message = str(payload.get("message") or "").strip()
+        if not message:
+            return
+        where = str(payload.get("where") or "")
+        sid = payload.get("session_id") or self._active_session()
+        key = (str(sid or ""), where, message)
+        if key in self._errors_shown:
+            return
+        self._errors_shown.add(key)
+        names = _TEXTS.get(self._language, _TEXTS["en"]).get("who_failed", {})
+        who = names.get(where) or _TEXTS["en"]["who_failed"].get(where) or where or "error"
+        self._adapter.notify(sid, self._say("failed_own", who=who, message=message), alert=True)
 
     # -------------------------------------------------------------- the panel
 
@@ -731,6 +780,7 @@ class CommandCenter:
                 summary=usage["summary.calls"],
                 supervisor=usage["supervisor.calls"],
                 question=usage["question.calls"],
+                talk=usage["talk.calls"],
                 tokens_in=_thousands(sum(v for k, v in usage.items() if k.endswith(".in"))),
                 tokens_out=_thousands(sum(v for k, v in usage.items() if k.endswith(".out"))),
             )
@@ -757,6 +807,28 @@ class CommandCenter:
             text = await self._commentator.answer_question(question, sid or self._active_session())
         except Exception as e:
             log.exception("vc ask failed")
+            text = self._say("answer_failed", error=e)
+        self._adapter.notify(sid, text)
+
+    async def _do_talk(self, args: list[str], sid: str | None) -> dict[str, Any]:
+        if len(args) == 2 and args[0] == "switch":
+            cfg: Config = self._state.config.model_copy(deep=True)
+            cfg.commentator.talk.enabled = args[1] == "on"
+            await self._apply(cfg)
+            return {"text": self._say("talk_on" if args[1] == "on" else "talk_off")}
+        task = asyncio.create_task(self._talk(args[0], sid), name="commands.talk")
+        self._answers.add(task)
+        task.add_done_callback(self._answers.discard)
+        model = self._commentator.models()["talk"]
+        return {
+            "text": self._say("talking" if self._chat_replies else "talking_proxy", model=model)
+        }
+
+    async def _talk(self, said: str, sid: str | None) -> None:
+        try:
+            text = await self._commentator.talk(said, sid or self._active_session())
+        except Exception as e:
+            log.exception("vc talk failed")
             text = self._say("answer_failed", error=e)
         self._adapter.notify(sid, text)
 

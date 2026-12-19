@@ -25,8 +25,8 @@ uv tool install voice-copilot    # or: pipx install voice-copilot
 voice-copilot setup
 ```
 
-`setup` finds the CLIs on this machine and connects each one: Claude Code, Codex, Pi, oh-my-pi
-and DeepSeek Harness. The plugins ship inside the package, so it needs no copy of this
+`setup` finds the CLIs on this machine and connects each one: Claude Code, Codex, Pi, oh-my-pi,
+DeepSeek Harness and Antigravity. The plugins ship inside the package, so it needs no copy of this
 repository. It asks before trusting Codex's hooks, which Codex otherwise wants done by hand
 through `/hooks`, and before turning Voice Copilot on. Then it plays a test line.
 
@@ -41,13 +41,15 @@ codex plugin marketplace add conus-vision/voice-copilot && codex plugin add voic
 pi install ./plugins/pi
 omp plugin install ./plugins/pi
 dsh plugin --profile <name> add -w ./plugins/deepseek-harness    # for each profile you use
+agy plugin install ./plugins/antigravity
 ```
 
 Plugins with hooks can't be listed in OpenAI's public directory, so a marketplace is the way
 in for Codex.
 
 Each new session says so when it connects: *Voice Copilot is connected. For the list of
-commands, type vc.*
+commands, type vc.* Antigravity has no place for such a line, so there it is the voice and the
+panel that tell you.
 
 ## Commands
 
@@ -62,6 +64,8 @@ tokens, with one exception on Codex below. The same words work in a terminal.
 | `vc status` | How it stands, and where the panel is |
 | `vc check` | Has the narrator and the supervisor look at the agent now |
 | `vc ask <question>` | Asks the second model, without bothering the agent |
+| `vc talk <words>` | A conversation with VC: it remembers it, and asks before telling the agent anything ([partner mode](partner-mode.md)) |
+| `vc talk on` / `vc talk off` | Partner mode: VC and its advisor also know the project's layout and dependencies |
 | `vc log` | The last things it said, as text |
 | `vc cost` | How many calls it has made, and roughly how many tokens |
 | `vc speed 1.5` | Speech speed, 0.5 to 3 |
@@ -148,6 +152,12 @@ If the panel is closed, a supervisor's warning goes to the CLI's chat instead, s
 Claude Code, Pi and oh-my-pi show it at once. Codex shows it with its next hook, which after the
 last turn means your next prompt. Through the proxy there is no way to show it between turns.
 
+Voice Copilot's own errors go to the chat too, panel or not: a narrator's, supervisor's or
+advisor's model that failed or wasn't chosen, a voice that couldn't speak. Each is shown once
+per session, as `Voice Copilot, narrator: ...`, so a model that keeps failing doesn't print the
+same line after every step. The panel's Trace keeps every one. Errors about the agent itself (a
+message that couldn't be delivered, a pause let go) stay in the panel.
+
 ### Through the proxy
 
 A CLI launched with `vc <cli>` takes the same words. The proxy answers in the model's place: nothing
@@ -161,7 +171,7 @@ CLI may wipe the line saying it's connected: the panel says so too.
 | | Plugin | `vc <cli>` (proxy) |
 |---|---|---|
 | Works with a CLI you already started | Yes | No |
-| Works in the IDE extension | Claude Code, Codex | No |
+| Works in the IDE extension | Claude Code, Codex, Antigravity | No |
 | Tools, files, the agent's text between steps | Yes | Yes |
 | Reasoning | Only if the CLI records it (see below) | What the API stream carries |
 | Corrections | Mid-turn: as your own message where the CLI allows it, else relayed as hook text | Typed into the terminal as your own words, so at the next turn |
@@ -300,6 +310,86 @@ which allows for what the fork changed. `vc` words work in its terminal and RPC 
 under `omp -p`, where the fork doesn't raise `input`. It narrates with your default model and
 no tools.
 
+**Antigravity** (tested on agy 1.5.19 to 1.5.25, Windows). One plugin serves the `agy` CLI, the
+Antigravity IDE and app and the Antigravity extension for VS Code: they share
+`~/.gemini/config/plugins/` and one hook system. Its hooks have their own format, which
+`companion/antigravity.py` translates both ways, and its own rules:
+
+- A hook that prints nothing lets the call through, so the plugin prints only refusals. It
+  never approves a tool call in your place.
+- Up to agy 1.5.24, a tool call whose hook failed was refused, a missing program included;
+  1.5.25 lets it through. Every hook command ends in `|| exit 0`, so an older `agy` keeps
+  working with `voice-copilot` uninstalled. A refusal is an answer, not a failure:
+  `{"decision": "deny"}` with exit code 0, which is how the plugin refuses.
+- The answer to a `vc` command is shown as an error, though nothing failed: see *Why a `vc`
+  answer says Error* below.
+- Your message joins a running turn as your own message at the agent's next model call, or
+  stops the tool call that is about to run, whichever comes first. Measured on agy 1.5.21 and
+  1.5.25 with `gemini-4-hydrogen-low`: acted on in 3 runs of 3 by each route, each time.
+- The hooks carry neither the agent's words nor what a tool printed. Both come from the
+  session's transcript, and a tool's result is there by the agent's next model call, so it
+  reaches the narrator one step late.
+- There is no hook for the end of a session, and the only line a hook can show you alone is an
+  error's. So there is no "connected" line, and answers to `vc ask` are heard and shown in the
+  panel only. Voice Copilot's own errors and the supervisor's warnings are shown, as Error
+  lines, before the agent's next model call or at the start of a session; the model doesn't see
+  them, and the run goes on.
+
+Voice Copilot runs no model through Antigravity unless you pick it: while it watches an
+Antigravity session with Commentator on "the CLI it watches", it says so and stays silent
+until you choose who narrates. See [providers.md](providers.md#antigravity-cli).
+
+The panel's Launch tab lists Antigravity with whether its plugin is connected and the
+command that starts it, `agy`. It has no Launch button: there is nothing for the proxy to
+do, and a launch through it would silence the plugin. `vc antigravity` (or `vc agy`) checks
+that the plugin is connected and starts `agy` as it is.
+
+#### Why a `vc` answer says Error
+
+You type `vc status`, and Antigravity shows `Error Voice Copilot is on...` in the VS Code panel
+and the IDE, or `error: Voice Copilot is on...` with exit code 3 from `agy -p`. The command
+worked: the error line is its answer. Antigravity leaves no other way:
+
+- A `vc` command must not reach the model. Claude Code and Codex have a hook for a submitted
+  prompt that can drop it quietly (`UserPromptSubmit`); Antigravity has none. Asked to install
+  a Claude Code plugin with one, `agy` says "UserPromptSubmit hooks skipped: there is no
+  UserPromptSubmit event".
+- The nearest hook runs just before the model is called (`PreInvocation`), and the only way it
+  can keep the model from the message is to end the run.
+- A hook that ends the run can show you text only as an error (`errorMessage`). There is no way
+  to answer as the agent, or with a plain notice.
+
+Next to the answer the panel shows a grey block, "Hook Json PreInvocation": a note for the
+model that the message was a command for Voice Copilot and has been answered. It is needed.
+The command itself stays in the conversation, and without the note the model took it for a
+shell command on the next turn ("Go ahead."): 3 runs of 3, against none of 3 with it.
+
+**If an automation resumes after the agent finishes**, Antigravity can start again at
+invocation zero with the old user input. Voice Copilot checks the last transcript step
+before acting on a command. A tool result, a model reply or a hook message means the
+command is old. The hook then exits silently and lets the run finish. A new user step
+can repeat the same words. With no readable transcript, consecutive identical commands
+are ignored until a different command arrives.
+
+If you cannot type in a panel running an older hook, run `voice-copilot switch off`
+from a separate terminal to turn off VC globally. Update the Python package too.
+Older hooks could reapply an earlier `vc on` even after the global switch was off.
+
+Other CLIs answer a `vc` command as a plain line. If Google adds a prompt hook, the plugin can
+do the same here.
+
+To update the plugin, run `voice-copilot setup` again. On Windows that fails with "Access is
+denied" while any Antigravity window is open, VS Code panels included: each holds the installed
+copy. Close them and run it again; the copy already installed keeps working meanwhile.
+
+Checked with the real CLI and the plugin installed with `agy plugin install`: the `vc`
+commands, the narration, both ways a message is handed over, and the pause. Each hook costs
+about 70 ms while Voice Copilot is off, three of them per tool call. Not checked: tool calls
+and the pause in the IDE and the VS Code panel (there the session, prompt and end-of-turn
+hooks were seen firing), how `agy`'s interactive window shows a `vc` answer, commands
+during a live turn on the fixed build, and macOS or Linux. A replay of the VS Code
+incident skipped every repeated command and accepted a fresh `vc off` once.
+
 **A fork** isn't worth it for any of these: a plugin already gets the events, the gate and
 real user messages, and a fork has to follow projects that change daily.
 
@@ -314,6 +404,11 @@ real user messages, and a fork has to follow projects that change daily.
   reaches the narrator a step late.
 - Codex's VS Code panel, in code mode, writes neither to its transcript: a failed command
   there looks like an ok one with no output.
+- Antigravity shows the answer to a `vc` command as an error line, and has no session-start
+  line: see above.
+- Antigravity has no hook for the end of a session, and an agent that has finished can't be
+  woken from outside. Its sessions stay listed until Voice Copilot restarts, and a message
+  sent after the turn waits for your next prompt there; the panel says so.
 - Transcript formats are private to each CLI. A format change costs the narration its
   detail between tools, and hooks keep working.
 - The panel is still where audio plays, so the first narration may need a click in the

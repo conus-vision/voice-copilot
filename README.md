@@ -134,13 +134,13 @@ uv tool install voice-copilot       # or: pipx install voice-copilot
 voice-copilot setup
 ```
 
-*Expected:* it connects whichever of Claude Code, Codex, Pi, oh-my-pi and DeepSeek
-Harness you have, asks to turn itself on, and plays a test line. The panel is at
+*Expected:* it connects whichever of Claude Code, Codex, Pi, oh-my-pi, DeepSeek
+Harness and Antigravity you have, asks to turn itself on, and plays a test line. The panel is at
 `http://127.0.0.1:8765`. Click once in it if the browser blocks autoplay.
 
 **2. Start your CLI the way you always do**, and give it a task.
 
-*Expected:* it says `Voice Copilot is connected. For the list of commands, type vc`,
+*Expected:* except in Antigravity, it says `Voice Copilot is connected. For the list of commands, type vc`,
 and within a few seconds you **hear** what the agent is doing. The panel's **Trace**
 tab shows every event, line and verdict.
 
@@ -154,6 +154,23 @@ press **Launch** next to a CLI on the panel's Launch tab, which needs no env var
 > agent path is reworked. Narration, the launcher and the trace work as usual.
 > To turn voice input back on, set `voice_input: {enabled: true}` in the config
 > file (`voice-copilot config` prints its path).
+
+## Talk to Voice Copilot
+
+In a chat with the plugin, type `vc talk Which tests failed?` and follow up with
+`vc talk What would you check first?`. Voice Copilot reads the answer aloud and
+remembers the conversation. If it offers to pass an instruction to the agent,
+review the exact wording and reply with `vc talk yes` to send it.
+
+Use `vc talk on` to include the project's layout, dependencies and recent commits.
+When the project folder is known, Voice Copilot also keeps notes and a conversation
+log under its local config folder. `vc talk off` returns to session context only.
+See [partner mode](https://github.com/conus-vision/voice-copilot/blob/main/docs/partner-mode.md)
+for what gets saved and how to edit it.
+
+In Antigravity, choose a narrator in the Commentator tab. A direct `vc` command
+shows its reply on an Error line even when it succeeds. [The plugin guide](https://github.com/conus-vision/voice-copilot/blob/main/docs/plugins.md)
+explains why.
 
 ## Who it's for
 
@@ -208,7 +225,7 @@ companions like this one (see the integration RFC below).
   route set. A CLI is narrated when its model traffic goes through the proxy; a
   CLI that only talks to its vendor's own service still launches, but gives the
   narrator nothing to work with.
-- Connects to Claude Code, Codex, Pi, oh-my-pi and DeepSeek Harness through
+- Connects to Claude Code, Codex, Pi, oh-my-pi, DeepSeek Harness and Antigravity through
   plugins, so a CLI you start yourself is narrated with nothing rerouted.
   `voice-copilot setup` connects them. Nine more (OpenCode, Hermes Agent, Gemini
   CLI, Qwen Code, Copilot CLI, Grok Build, Droid, OpenHands, Kimi Code) report
@@ -342,7 +359,7 @@ uv tool install voice-copilot
 voice-copilot setup
 ```
 
-`setup` connects Claude Code, Codex, Pi, oh-my-pi and DeepSeek Harness, whichever you have.
+`setup` connects Claude Code, Codex, Pi, oh-my-pi, DeepSeek Harness and Antigravity, whichever you have.
 Any other CLI works through `vc <cli>`.
 
 Then type `vc` in the chat for the list of commands: `vc off` for this session, `vc off all` for

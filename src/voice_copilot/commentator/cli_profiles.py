@@ -25,6 +25,8 @@ class NarrationProfile:
     # flag (path only). This dodges the Windows `.cmd` batch layer mangling a
     # big multi-line arg — the reason claude lost its prompt otherwise.
     system_file_flag: str | None = None
+    # If set, how to ask the CLI to think less (`--effort low`). None: it can't be asked.
+    effort_flag: str | None = None
 
 
 NARRATION_PROFILES: dict[str, NarrationProfile] = {
@@ -63,9 +65,13 @@ NARRATION_PROFILES: dict[str, NarrationProfile] = {
             "-p",
         ],
         input_mode="stdin",
-        model="claude-haiku-4-5-20251001",
+        # The alias, Haiku 5.5 as of 2026-11-30. Haiku 4.5, pinned before, thought 4.7-6.8k
+        # tokens on an advisor-sized message through the CLI and cost more than Opus;
+        # Haiku 5.5 thought 46-491 a turn (docs/partner-mode.md).
+        model="haiku",
         strong_model="sonnet",
         system_file_flag="--system-prompt-file",
+        effort_flag="--effort",
     ),
     # `exec` alone inherits the user's whole codex setup — their heavyweight
     # model, `reasoning_effort = ultra`, MCP servers, plugins — which makes a
@@ -141,7 +147,18 @@ NARRATION_PROFILES: dict[str, NarrationProfile] = {
         model="gemini-2.0-flash",
         strong_model="gemini-2.5-pro",
     ),
+    # The Antigravity CLI. Listed here so that it can be chosen by name; its command is
+    # built in `agy_call.py`, as nothing in this table fits it (prompt as NDJSON on stdin,
+    # the system prompt as an agent file, a JSON stream to read the answer from). No
+    # model named: the ids differ by plan, so it is the user's default or their pick.
+    "agy": NarrationProfile(args=[], input_mode="stdin", model=None, effort_flag="--effort"),
 }
+
+#: Sessions VC watches without ever running a model through them unless the user names
+#: the CLI on the right: any Antigravity surface, and the `agy` binary. With `auto` a
+#: watched CLI narrates itself, and for Antigravity that is the user's decision to make
+#: (its terms, see `agy_call.py`), so the watched id has no profile of its own.
+CHOSEN_ONLY: dict[str, str] = {"antigravity": "agy"}
 
 
 def profile_needs_system_file(cli: str) -> bool:
@@ -164,6 +181,7 @@ def build_narration_command(
     *,
     model: str | None = None,
     system_file_path: str | None = None,
+    effort: str | None = None,
 ) -> tuple[list[str], str | None]:
     """Return (argv, stdin_text) for a one-shot narration completion.
 
@@ -172,6 +190,10 @@ def build_narration_command(
     user prompt. `stdin_text` carries the user prompt for stdin-mode CLIs, else
     it is the final positional arg. Raises KeyError if `cli` has no profile.
     """
+    if cli == "agy":
+        from voice_copilot.commentator import agy_call
+
+        return agy_call.build_command(binary, system, user, model=model, effort=effort)
     profile = NARRATION_PROFILES[cli]
     chosen_model = model or profile.model
     argv = [binary, *(["--model", chosen_model] if chosen_model else [])]
@@ -182,6 +204,8 @@ def build_narration_command(
         argv += [profile.system_flag, system or ""]
     else:
         prompt = _flatten(system, user)
+    if effort and profile.effort_flag:
+        argv += [profile.effort_flag, effort]
     argv += profile.args
     if profile.input_mode == "stdin":
         return argv, prompt

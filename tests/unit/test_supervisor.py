@@ -702,7 +702,7 @@ async def test_a_check_is_a_checkpoint_and_repeats_what_the_user_asked_to_hear(
     sup = _VerdictLLM("WARN\nThe agent has been stuck on the same test.")
     cfg = CommentatorConfig(supervisor=SupervisorConfig(mode="watch"))
     commentator = Commentator(bus, cfg, "en", llm=_VerdictLLM("Still working."))  # type: ignore[arg-type]
-    monkeypatch.setattr(commentator, "_supervisor", lambda: sup)
+    monkeypatch.setattr(commentator, "_supervisor", lambda *_effort: sup)
     ctx = commentator._contexts.setdefault("_none", _SessionContext())
     ctx.last_verdict = ("warn", "The agent has been stuck on the same test.")
 

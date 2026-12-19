@@ -302,7 +302,7 @@ def _center(monkeypatch: pytest.MonkeyPatch, *, hub: _Hub | None = None) -> dict
     llm = _FakeLLM()
     adapter = HookAdapter(bus, registry)
     commentator = Commentator(bus, CommentatorConfig(), "en", llm=llm)  # type: ignore[arg-type]
-    monkeypatch.setattr(commentator, "_supervisor", lambda: llm)
+    monkeypatch.setattr(commentator, "_supervisor", lambda *_effort: llm)
     saved: list[Config] = []
     monkeypatch.setattr(web_server, "save_config", saved.append)
     app = FastAPI()
@@ -443,6 +443,32 @@ async def test_a_question_is_answered_aloud_and_in_the_cli(
     assert event.payload["text"] == "It is waiting for the tests."
     assert "why so slow?" in w["llm"].prompts[0]
     assert w["adapter"].take_notices("s") == ["It is waiting for the tests."]
+
+
+@pytest.mark.parametrize("words", ["what is it doing?", "switch"])
+async def test_vc_talk_is_answered_aloud_and_in_the_cli(
+    monkeypatch: pytest.MonkeyPatch, words: str
+) -> None:
+    w = _center(monkeypatch)
+    monkeypatch.setattr(w["commentator"], "_talker", lambda: (w["llm"], None, None))
+    await w["adapter"].handle_hook("pi", {"hook_event_name": "SessionStart", "session_id": "s"})
+    async with w["bus"].subscribe() as q:
+        answer = await w["center"].run("talk", [words], "s")
+        assert "VC is thinking" in answer["text"]
+        await asyncio.gather(*w["center"]._answers)
+        spoken = [
+            e.payload["text"] for e in _drained(q) if e.kind is EventKind.COMMENTATOR_UTTERANCE
+        ]
+    assert spoken == ["It is waiting for the tests."]
+    assert f"THE USER SAYS NOW: {words}" in w["llm"].prompts[0]
+    assert w["adapter"].take_notices("s") == ["It is waiting for the tests."]
+
+
+def _drained(q: asyncio.Queue[Event]) -> list[Event]:
+    events = []
+    while not q.empty():
+        events.append(q.get_nowait())
+    return events
 
 
 async def test_a_question_sees_what_the_narrator_hasnt_got_to_yet(
@@ -840,3 +866,33 @@ async def test_vc_send_passes_the_latest_open_note_and_vc_advice_is_saved(
     assert asked == [{"id": "n1", "action": "send"}]
     await w["center"].run("advice", ["auto"])
     assert w["saved"][-1].commentator.supervisor.advice == "auto"
+
+
+async def test_voice_copilots_own_error_goes_to_the_cli_once(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The panel's Trace has it too, but nobody may be looking there.
+    w = _center(monkeypatch)
+    await w["adapter"].handle_hook("claude", {"hook_event_name": "SessionStart", "session_id": "s"})
+    w["adapter"].take_notices("s")  # the greeting
+    watcher = asyncio.create_task(w["center"].watch())
+    await asyncio.sleep(0.01)
+    failed = {
+        "where": "llm",
+        "message": "The narrator's model returned no text.",
+        "session_id": "s",
+    }
+    for _ in range(3):  # a model that keeps failing says so once
+        await w["bus"].publish(Event(kind=EventKind.ERROR, source="commentator", payload=failed))
+    review = {"where": "supervisor", "message": "no answer", "session_id": "s"}
+    await w["bus"].publish(
+        Event(kind=EventKind.ERROR, source="commentator.supervisor", payload=review)
+    )
+    agent_side = {"where": "deliver", "message": "Session ended before delivery", "session_id": "s"}
+    await w["bus"].publish(Event(kind=EventKind.ERROR, source="hooks.claude", payload=agent_side))
+    await asyncio.sleep(0.01)
+    watcher.cancel()
+    assert w["adapter"].take_notices("s") == [
+        "Voice Copilot, narrator: The narrator's model returned no text.",
+        "Voice Copilot, supervisor: no answer",
+    ]

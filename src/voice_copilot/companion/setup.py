@@ -94,6 +94,19 @@ def install_dsh(root: Path) -> tuple[bool, str]:
     return _steps(*(("dsh", "plugin", "--profile", name, "add", "-w", plugin) for name in profiles))
 
 
+def install_antigravity(root: Path) -> tuple[bool, str]:
+    # One folder serves the CLI, the IDE, the app and the VS Code extension.
+    ok, detail = _run("agy", "plugin", "install", str(root / "plugins" / "antigravity"))
+    if not ok and "access is denied" in detail.lower():
+        # Windows: every open Antigravity window (each VS Code window has its own `agy --hub`)
+        # holds the installed copy, so it can't be replaced. The installed one keeps working.
+        detail += (
+            " Close every Antigravity window, VS Code panels included, and run this again; "
+            "the plugin already installed keeps working meanwhile."
+        )
+    return ok, detail
+
+
 @dataclass(frozen=True)
 class Target:
     binary: str
@@ -107,6 +120,7 @@ TARGETS = (
     Target("pi", "Pi", install_pi),
     Target("omp", "oh-my-pi", install_omp),
     Target("dsh", "DeepSeek Harness", install_dsh),
+    Target("agy", "Antigravity", install_antigravity),
 )
 
 #: Everything else narrates through the proxy, with the same `vc` words: `vc opencode`.

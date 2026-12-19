@@ -6,12 +6,16 @@ import asyncio
 import contextlib
 from collections.abc import Sequence
 
-from voice_copilot.core.child_env import child_env
+from voice_copilot.core.child_env import child_env, model_cwd
 from voice_copilot.providers.llm.base import LLMMessage
 
 
 async def run_cli(
-    cmd: list[str], *, stdin_text: str | None = None, timeout: float = 60.0
+    cmd: list[str],
+    *,
+    stdin_text: str | None = None,
+    timeout: float = 60.0,
+    cwd: str | None = None,
 ) -> tuple[str, str]:
     """Run `cmd` to completion. If `stdin_text` is given, feed it then close
     stdin (signals end-of-input for interactive CLIs). Returns decoded
@@ -20,7 +24,9 @@ async def run_cli(
     The child is killed on timeout and on cancellation alike: a narration
     call in flight when the user quits must not hold the exit for a minute.
     Without `stdin_text` the child gets no stdin at all, never the terminal,
-    which under `vc` belongs to the wrapped agent.
+    which under `vc` belongs to the wrapped agent. It runs in `model_cwd()`, not in the
+    user's project: there it would read the project's CLAUDE.md or AGENTS.md. `cwd` is for
+    a CLI that needs files of VC's own next to it (`commentator/agy_call.py`).
     """
     proc = await asyncio.create_subprocess_exec(
         *cmd,
@@ -28,6 +34,7 @@ async def run_cli(
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.PIPE,
         env=child_env(),
+        cwd=cwd or model_cwd(),
     )
     try:
         out, err = await asyncio.wait_for(

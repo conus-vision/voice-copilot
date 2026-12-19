@@ -24,7 +24,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
-from voice_copilot.core.child_env import child_env
+from voice_copilot.core.child_env import child_env, model_cwd
 
 log = logging.getLogger(__name__)
 
@@ -101,6 +101,7 @@ class LiveClaude:
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
             env=child_env(),
+            cwd=model_cwd(),  # not the project: it would read its CLAUDE.md
             limit=_LINE_LIMIT,
         )
         self._stderr_task = asyncio.create_task(self._drain_stderr(proc), name="live-claude.stderr")

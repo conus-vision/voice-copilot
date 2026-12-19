@@ -268,6 +268,8 @@ async def test_a_panel_opened_late_gets_what_is_still_held() -> None:
         "vc mode narrator",
         "vc review off",
         "vc off all",
+        "vc talk да, отправляй",
+        "vc напарник да",
         'bash -lc "voice-copilot go"',
         "voice-copilot-hook --chat claude -- vc go",
     ],

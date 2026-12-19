@@ -72,6 +72,8 @@ _VERBS = {
     "расход": "cost",
     "ask": "ask",
     "спроси": "ask",
+    "talk": "talk",
+    "напарник": "talk",
 }
 
 #: Words a shell's `vc <word>` takes for one of these rather than for a CLI to launch.
@@ -160,6 +162,7 @@ _VOLUME = re.compile(r"\d{1,3}%?")
 #: A number from the list, or a model's name, which has no spaces in it.
 _MODEL = re.compile(r"[\w.:/@+-]+")
 _MAX_CHARS = 2000
+_TALK_SETTINGS = frozenset({"on", "off", "вкл", "выкл", "model", "модель"})
 
 
 def _fits(verb: str, args: list[str]) -> Command | None:
@@ -185,6 +188,17 @@ def _fits(verb: str, args: list[str]) -> Command | None:
         return _one_of(verb, args, _MODEL)
     if verb == "ask":
         return Command(verb, (" ".join(args),)) if args else None
+    if verb == "talk":
+        # `vc talk on|off` switches partner mode and `vc talk model` is kept for its model
+        # (docs/partner-mode.md): neither reaches the talker as words.
+        if not args:
+            return None
+        switch = _VALUES["advice"].get(args[0].lower()) if len(args) == 1 else None
+        if switch in ("on", "off"):
+            return Command(verb, ("switch", switch))
+        if args[0].lower() in _TALK_SETTINGS:
+            return None
+        return Command(verb, (" ".join(args),))
     if verb == "review" and args and args[0].lower() in ("model", "модель"):
         rest = _one_of(verb, args[1:], _MODEL)
         return None if rest is None else Command(verb, ("model", *rest.args))
@@ -228,6 +242,8 @@ _TEXTS: dict[str, dict[str, str]] = {
             "  vc status               how it stands, and where the panel is\n"
             "  vc check                have it look at the agent right now\n"
             "  vc ask <question>       ask the second model, without the agent\n"
+            "  vc talk <words>         talk with VC: it remembers, and asks before telling the agent\n"
+            "  vc talk on|off          partner mode: VC also knows the project's layout\n"
             "  vc log | vc cost        what it said; what it has spent\n"
             "  vc speed 1.5            speech speed\n"
             "  vc volume 70            volume; vc mute, vc unmute\n"
@@ -262,6 +278,8 @@ _TEXTS: dict[str, dict[str, str]] = {
             "  vc status               состояние и адрес панели\n"
             "  vc check                посмотреть на агента прямо сейчас\n"
             "  vc ask <вопрос>         спросить вторую модель, без агента\n"
+            "  vc talk <слова>         поговорить с VC: помнит разговор, спрашивает, прежде чем сказать агенту\n"
+            "  vc talk on|off          режим напарника: VC знает и устройство проекта\n"
             "  vc log | vc cost        что говорил; сколько потрачено\n"
             "  vc speed 1.5            скорость речи\n"
             "  vc volume 70            громкость; vc mute, vc unmute\n"

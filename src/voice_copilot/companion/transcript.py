@@ -73,6 +73,24 @@ def _codex_command_end(line: dict[str, Any]) -> tuple[str, int, str] | None:
     return (tool_id, 1, output) if status == "failed" else None
 
 
+#: Antigravity opens every tool result with when the step began and ended.
+_STEP_TIMES = ("Created At:", "Completed At:")
+
+
+def _antigravity_result(line: dict[str, Any]) -> tuple[bool, str]:
+    """(failed, output) of a finished tool call, from an Antigravity `GENERIC` step."""
+    content = line.get("content")
+    rows = content.splitlines() if isinstance(content, str) else []
+    while rows and rows[0].startswith(_STEP_TIMES):
+        rows.pop(0)
+    output = "\n".join(rows).strip()
+    error = line.get("error")
+    failed = line.get("status") == "ERROR" or bool(error)
+    if not output and error:
+        output = error if isinstance(error, str) else json.dumps(error, ensure_ascii=False)
+    return failed, output
+
+
 class TranscriptTail:
     """Yields only what was appended since the last read."""
 
@@ -83,6 +101,8 @@ class TranscriptTail:
         self.exit_codes: dict[str, int] = {}
         #: A command that outlasts Codex's wait for it gets no `PostToolUse` either.
         self.outputs: dict[str, str] = {}
+        #: Antigravity's hooks get no tool output at all: (failed, output) by step number.
+        self.results: dict[int, tuple[bool, str]] = {}
         if not from_start:
             try:
                 self._offset = path.stat().st_size
@@ -118,4 +138,11 @@ class TranscriptTail:
                 if ended is not None:
                     self.exit_codes[ended[0]] = ended[1]
                     self.outputs[ended[0]] = ended[2]
+            elif line.get("type") == "PLANNER_RESPONSE":
+                # Antigravity: what the model said on this call, before its tools ran.
+                text = line.get("content")
+                if isinstance(text, str) and text.strip():
+                    said.append((EventKind.AGENT_TEXT, text))
+            elif line.get("type") == "GENERIC" and isinstance(line.get("step_index"), int):
+                self.results[line["step_index"]] = _antigravity_result(line)
         return said

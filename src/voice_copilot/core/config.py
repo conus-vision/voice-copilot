@@ -199,13 +199,34 @@ class SupervisorConfig(BaseModel):
     #: Supervisor+'s advisor: off; on (notes in the panel, sent to the agent when the
     #: user says so); auto (sent at once).
     advice: Literal["off", "on", "auto"] = "on"
+    #: How hard the advisor and the end-of-work review think, on the Claude CLI
+    #: (`--effort`). Their price is mostly thinking: `low` cost about 40% less on the
+    #: advisor's eval for the same notes (docs/partner-mode.md). The checkpoint verdicts
+    #: keep the CLI's default. Empty: the default for them too.
+    notes_effort: str | None = "low"
 
     _legacy_mode = field_validator("mode", mode="before")(_legacy_supervisor_mode)
 
 
+class TalkConfig(BaseModel):
+    """Partner mode's conversation with VC (docs/partner-mode.md): `vc talk`."""
+
+    #: Partner mode: VC and its advisor also see the project's layout, dependencies and
+    #: latest commits (`vc talk on|off`). Off, `vc talk` still works on the session alone.
+    enabled: bool = False
+    #: The talker's model. Empty: the narrator's. `ollama/<name>` or `<provider>/<model>`
+    #: for one outside the CLI, as `vc model` takes them; a bare name is the CLI's.
+    model: str | None = None
+    #: The CLI the talker runs through, on that CLI's own login. Empty: the narrator's.
+    cli: str | None = None
+    #: Keep the talker's `claude -p` running between turns: the first words come about
+    #: twice as fast as from a fresh process (docs/partner-mode.md). Claude CLI only.
+    keep_session: bool = True
+
+
 class CommentatorConfig(BaseModel):
     provider: ProviderConfig = ProviderConfig(
-        name="anthropic", options={"model": "claude-haiku-4-5-20251001"}
+        name="anthropic", options={"model": "claude-haiku-5-5"}
     )
     mode: Literal["auto", "api"] = "auto"
     per_cli: dict[str, CommentatorCliOverride] = Field(default_factory=dict)
@@ -226,6 +247,7 @@ class CommentatorConfig(BaseModel):
     #: being watched. Empty: the watched CLI (in `auto`).
     narrator_cli: str | None = None
     supervisor: SupervisorConfig = Field(default_factory=SupervisorConfig)
+    talk: TalkConfig = Field(default_factory=TalkConfig)
     #: What the models may read. events: tools, commands, their output. edits: the supervisor
     #: also gets the latest edits. files: it also gets the files the agent changed, whole.
     file_access: Literal["events", "edits", "files"] = "edits"

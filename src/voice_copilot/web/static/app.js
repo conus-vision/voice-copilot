@@ -116,6 +116,7 @@
     claude: "#d97757", pi: "#f5b301", opencode: "#cfd3dc", hermes: "#9aa0ad",
     codex: "#10a37f", gemini: "#4285f4", qwen: "#7c3aed", copilot: "#b3b9c4",
     grok: "#d0d4de", droid: "#d0d4de", openhands: "#ffb454", kimi: "#6f5cff",
+    antigravity: "#4285f4",
   };
   const PLUGIN_CONTROL_LABELS = { pause: "pause", stop: "Supervisor stop", voice: "voice messages" };
   const PLUGIN_LIVE_WINDOW_S = 600;
@@ -610,6 +611,7 @@
   const SESSION_PROFILE_HINTS = [
     ["openclaw", "openclaw"], ["opencode", "opencode"], ["hermes-desktop", "hermes-desktop"],
     ["hermes", "hermes"], ["deepseek", "dsh"], ["oh-my-pi", "omp"], ["cursor", "cursor"],
+    ["antigravity", "antigravity"],
     ["openhands", "openhands"], ["claude", "claude"], ["codex", "codex"], ["copilot", "copilot"],
     ["github cli", "copilot"], ["aider", "aider"], ["kimi", "kimi"], ["droid", "droid"],
     ["cline", "cline"], ["qwen", "qwen"], ["gemini", "gemini"], ["crush", "crush"],
@@ -1886,7 +1888,12 @@
       return { ok: false, detail: typeof detail === "string" ? detail : JSON.stringify(detail) };
     }
 
-    const PER_CLI_NAMES = ["claude", "codex", "opencode", "gemini", "copilot"];
+    const PER_CLI_NAMES = ["claude", "codex", "opencode", "gemini", "copilot", "antigravity"];
+    // CLIs a narrator or a supervisor can run through, on their own login. `agy` only
+    // ever runs when picked here: watching Antigravity never picks it by itself.
+    const MODEL_CLIS = ["claude", "codex", "gemini", "agy", "copilot", "opencode", "pi"];
+    // Watched only: no model of its own runs unless one is named (cli_profiles.CHOSEN_ONLY).
+    const NO_CURRENT = new Set(["antigravity"]);
 
     function renderPerCli(cfg) {
       const host = qs("#commentator-per-cli");
@@ -1902,8 +1909,12 @@
           `<span class="per-cli-name">${name}</span>` +
           `<select class="per-cli-mode">` +
           `<option value="default">default</option>` +
-          `<option value="current">current (this CLI)</option>` +
+          (NO_CURRENT.has(name) ? "" : `<option value="current">current (this CLI)</option>`) +
           `<option value="api">API provider</option>` +
+          MODEL_CLIS
+            .filter((other) => other !== name)
+            .map((other) => `<option value="cli:${other}">via ${other}</option>`)
+            .join("") +
           `</select>` +
           `<input class="per-cli-model" placeholder="model (optional)" />` +
           `<select class="per-cli-supervisor">` +
@@ -1916,13 +1927,15 @@
           `<input class="per-cli-supervisor-model" placeholder="supervisor model (optional)" />` +
           `<select class="per-cli-supervisor-cli">` +
           `<option value="">default</option>` +
-          ["claude", "codex", "gemini", "copilot", "opencode", "pi"]
+          MODEL_CLIS
             .filter((other) => other !== name)
             .map((other) => `<option value="${other}">${other}</option>`)
             .join("") +
           `</select>`;
         host.appendChild(row);
-        row.querySelector(".per-cli-mode").value = cur.mode || "default";
+        row.querySelector(".per-cli-mode").value = cur.narrator_cli
+          ? `cli:${cur.narrator_cli}`
+          : cur.mode || "default";
         row.querySelector(".per-cli-model").value = cur.model || "";
         const modeSet = cur.supervisor_mode && cur.supervisor_mode !== "default";
         const narratorSet = cur.narrator && cur.narrator !== "default";
@@ -1944,7 +1957,8 @@
         const supModel = row.querySelector(".per-cli-supervisor-model").value.trim();
         const supCli = row.querySelector(".per-cli-supervisor-cli").value;
         const entry = {};
-        if (mode !== "default") entry.mode = mode;
+        if (mode.startsWith("cli:")) entry.narrator_cli = mode.slice(4);
+        else if (mode !== "default") entry.mode = mode;
         if (model) entry.model = model;
         if (workModeName !== "default") {
           const [narrator, supervisor] = WORK_MODES[workModeName];
@@ -1959,7 +1973,41 @@
       cfg.commentator.per_cli = out;
     }
 
+    // A CLI the proxy cannot see (Antigravity): its plugin narrates it however it is
+    // started, so the row says how to start it and whether the plugin is connected.
+    function pluginCliRowMarkup(profile) {
+      return `
+        <span class="cli-badge" aria-hidden="true">${escapeHtml(profile.icon || profile.id.slice(0, 2).toUpperCase())}</span>
+        <div class="cli-row-main">
+          <div class="cli-row-title">
+            <h3>${escapeHtml(profile.label)}</h3>
+            <span class="cli-status" data-cli-status="${profile.id}">checking…</span>
+          </div>
+          <p class="cli-row-desc">${escapeHtml(profile.description || "")}</p>
+          ${profile.proxy_note ? `<p class="cli-row-note">${escapeHtml(profile.proxy_note)}</p>` : ""}
+          <div class="cli-activity" data-cli-activity-row="${profile.id}" hidden>
+            <span class="cli-open-dot" data-cli-open-dot="${profile.id}" data-state="none"></span>
+            <span data-cli-activity="${profile.id}"></span>
+          </div>
+          <label class="cli-session-row" data-cli-session-row="${profile.id}" hidden>Dialog / session
+            <select class="session-picker session-picker--card" data-cli-session-picker="${profile.id}">
+              <option value="">No active dialogs yet</option>
+            </select>
+          </label>
+        </div>
+        <div class="cli-row-actions">
+          <button type="button" class="cmd-chip" data-cli-copy="${profile.id}" data-cli-copy-text="${escapeHtml(profile.command)}" title="Copy the command that starts it">
+            <code>${escapeHtml(profile.command)}</code>
+            <span class="material-symbols-rounded" aria-hidden="true">content_copy</span>
+          </button>
+          <a class="ghost cli-get" data-cli-site="${profile.id}" href="${profile.website_url || "#"}" target="_blank" rel="noreferrer noopener" hidden>Get it</a>
+          <span class="cli-action-status" data-cli-action-status="${profile.id}"></span>
+        </div>
+      `;
+    }
+
     function cliRowMarkup(profile) {
+      if (profile.kind === "plugin") return pluginCliRowMarkup(profile);
       const isShell = profile.kind === "shell";
       const routeOptions = PROXY_ROUTE_OPTIONS
         .map(([value, label]) => `<option value="${value}">${label}</option>`)
@@ -2131,7 +2179,14 @@
         const openBtn = document.querySelector(`[data-cli-open="${profile.id}"]`);
         const siteLink = document.querySelector(`[data-cli-site="${profile.id}"]`);
 
-        if (statusEl) {
+        if (statusEl && profile.kind === "plugin") {
+          const connected = !!profile.plugin_installed;
+          statusEl.dataset.state = !available ? "missing" : connected ? "installed" : "ready";
+          statusEl.textContent = !available
+            ? "not installed"
+            : connected ? "plugin connected" : "plugin not connected";
+          statusEl.title = available && !connected ? "Run voice-copilot setup to connect it" : "";
+        } else if (statusEl) {
           const onPath = profile.installed && status.path_active;
           statusEl.dataset.state = !available ? "missing" : onPath ? "installed" : "ready";
           statusEl.textContent = !available ? "not installed" : onPath ? "on PATH" : "ready";
@@ -2275,8 +2330,7 @@
       }
     });
 
-    async function copyLaunchCommand(profileId, button) {
-      const text = `vc ${profileId}`;
+    async function copyLaunchCommand(text, button) {
       try {
         await navigator.clipboard.writeText(text);
       } catch {
@@ -2299,7 +2353,7 @@
     proxyCliList?.addEventListener("click", async (e) => {
       const copyBtn = e.target?.closest?.("[data-cli-copy]");
       if (copyBtn) {
-        await copyLaunchCommand(copyBtn.dataset.cliCopy, copyBtn);
+        await copyLaunchCommand(copyBtn.dataset.cliCopyText || `vc ${copyBtn.dataset.cliCopy}`, copyBtn);
         return;
       }
 
