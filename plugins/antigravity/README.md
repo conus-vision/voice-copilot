@@ -22,6 +22,11 @@ So `vc status` answers `Error Voice Copilot is on...`: the command worked, and n
 failed. The grey "Hook Json PreInvocation" block next to it tells the model to leave
 the command alone on the next turn; without it the model tried to run it.
 
+If a background task wakes the agent, the hook checks the transcript before acting on
+the last command. It ignores an old command so the agent can finish. A new message can
+repeat the same words. In a separate terminal, `voice-copilot switch off` switches off
+Voice Copilot everywhere.
+
 Voice Copilot's own errors (a narrator's model that failed or wasn't chosen, say) show
 up the same way, once per session, before the agent's next model call. The model doesn't
 see them, and the agent carries on.

@@ -379,6 +379,10 @@ def main(argv: list[str] | None = None) -> int:
     switch = _requested_switch(payload)
     if switch is not None:
         command, by_agent = switch
+        if native == "PreInvocation" and not antigravity.claim_command(
+            payload, runtime_dir() / "antigravity-commands"
+        ):
+            return 0  # An automatic resume must not run a switch or end the run again.
         # Asked first: turning it off lets go of the session.
         mid_turn = event == "UserPromptSubmit" and _turn_is_running(cli, payload)
         if by_agent:

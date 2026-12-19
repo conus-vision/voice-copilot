@@ -229,6 +229,78 @@ def test_a_vc_word_in_a_later_model_call_is_left_alone(
 
 
 @pytest.mark.usefixtures("_hook_env")
+def test_automatic_resume_after_a_script_cannot_turn_vc_back_on(
+    monkeypatch: pytest.MonkeyPatch, capsys: Any, tmp_path: Path
+) -> None:
+    # In VS Code the user typed "vc on" during a script. After the agent answered,
+    # each automatic restart had invocationNum=0 and the same lastUserInput.
+    path = tmp_path / "transcript.jsonl"
+    payload = _native(
+        "PreInvocation", invocationNum=0, lastUserInput="vc on", transcriptPath=str(path)
+    )
+    user = {"source": "USER_EXPLICIT", "type": "USER_INPUT"}
+    _lines(
+        path,
+        {**user, "step_index": 72, "content": "<USER_REQUEST>\nvc on\n</USER_REQUEST>"},
+        {"step_index": 158, "source": "MODEL", "type": "GENERIC", "status": "RUNNING"},
+        {"step_index": 159, "source": "MODEL", "type": "PLANNER_RESPONSE"},
+    )
+    monkeypatch.setattr(hook_forward, "_ensure_companion", lambda: pytest.fail("replayed vc on"))
+    monkeypatch.setattr(hook_forward, "_forward", lambda *_: pytest.fail("phantom prompt"))
+    hook_forward.set_switched_off(True)
+    assert _run(monkeypatch, capsys, {**payload, "initialNumSteps": 160}) == ""
+    # Even a conversation already stuck in the old loop must recover on the next call.
+    _lines(
+        path,
+        {"step_index": 160, "source": "SYSTEM_SDK", "type": "SYSTEM_MESSAGE"},
+        {"step_index": 161, "source": "SYSTEM_SDK", "type": "ERROR_MESSAGE"},
+    )
+    assert _run(monkeypatch, capsys, {**payload, "initialNumSteps": 162}) == ""
+    assert hook_forward.is_switched_off("c1")
+
+    # A genuinely new command works, even twice in a row with identical text.
+    hook_forward.set_switched_off(False)
+    for step in (162, 165):
+        _lines(
+            path,
+            {
+                **user,
+                "step_index": step,
+                "content": "<USER_REQUEST>\nvc off\n</USER_REQUEST>\n<ADDITIONAL_METADATA>...",
+            },
+        )
+        fresh = {**payload, "lastUserInput": "vc off", "initialNumSteps": step + 1}
+        assert _run(monkeypatch, capsys, payload) == ""  # late delivery of the old text
+        assert json.loads(_run(monkeypatch, capsys, fresh))["terminationBehavior"] == "terminate"
+        assert hook_forward.is_switched_off("c1")
+        assert _run(monkeypatch, capsys, fresh) == ""  # retry before the transcript updates
+
+
+@pytest.mark.usefixtures("_hook_env")
+def test_missing_transcript_cannot_cause_repeated_command_side_effects(
+    monkeypatch: pytest.MonkeyPatch, capsys: Any
+) -> None:
+    payload = _native(
+        "PreInvocation", invocationNum=0, lastUserInput="vc talk hello", transcriptPath=None
+    )
+    calls: list[str] = []
+
+    def run(command: Any, *, session_id: str) -> dict[str, str]:
+        calls.append(session_id)
+        return {"text": "OK"}
+
+    monkeypatch.setattr(hook_forward, "run_command", run)
+    assert _run(monkeypatch, capsys, payload)
+    for count in (3, 5, 7):
+        assert _run(monkeypatch, capsys, {**payload, "initialNumSteps": count}) == ""
+    assert _run(monkeypatch, capsys, {**payload, "conversationId": "other"})
+    assert _run(monkeypatch, capsys, {**payload, "lastUserInput": "vc off"})
+    assert _run(monkeypatch, capsys, {**payload, "lastUserInput": "vc on"})
+    assert _run(monkeypatch, capsys, {**payload, "lastUserInput": "vc off"})
+    assert calls == ["c1", "other", "c1", "c1", "c1"]
+
+
+@pytest.mark.usefixtures("_hook_env")
 def test_with_no_companion_every_hook_prints_nothing(
     monkeypatch: pytest.MonkeyPatch, capsys: Any
 ) -> None:

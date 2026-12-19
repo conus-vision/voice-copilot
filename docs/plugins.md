@@ -364,6 +364,17 @@ model that the message was a command for Voice Copilot and has been answered. It
 The command itself stays in the conversation, and without the note the model took it for a
 shell command on the next turn ("Go ahead."): 3 runs of 3, against none of 3 with it.
 
+**If an automation resumes after the agent finishes**, Antigravity can start again at
+invocation zero with the old user input. Voice Copilot checks the last transcript step
+before acting on a command. A tool result, a model reply or a hook message means the
+command is old. The hook then exits silently and lets the run finish. A new user step
+can repeat the same words. With no readable transcript, consecutive identical commands
+are ignored until a different command arrives.
+
+If you cannot type in a panel running an older hook, run `voice-copilot switch off`
+from a separate terminal to turn off VC globally. Update the Python package too.
+Older hooks could reapply an earlier `vc on` even after the global switch was off.
+
 Other CLIs answer a `vc` command as a plain line. If Google adds a prompt hook, the plugin can
 do the same here.
 
@@ -375,8 +386,9 @@ Checked with the real CLI and the plugin installed with `agy plugin install`: th
 commands, the narration, both ways a message is handed over, and the pause. Each hook costs
 about 70 ms while Voice Copilot is off, three of them per tool call. Not checked: tool calls
 and the pause in the IDE and the VS Code panel (there the session, prompt and end-of-turn
-hooks were seen firing), how `agy`'s interactive window shows a `vc` answer, a `vc` word typed
-while a turn is running, and macOS or Linux.
+hooks were seen firing), how `agy`'s interactive window shows a `vc` answer, commands
+during a live turn on the fixed build, and macOS or Linux. A replay of the VS Code
+incident skipped every repeated command and accepted a fresh `vc off` once.
 
 **A fork** isn't worth it for any of these: a plugin already gets the events, the gate and
 real user messages, and a fork has to follow projects that change daily.

@@ -12,7 +12,8 @@ Checked against agy 1.5.19 to 1.5.25 on Windows (see docs/plugins.md):
   user's own permission settings would have asked about.
 * `PreInvocation` runs before every model call. The first of a prompt (`invocationNum`
   0, also for a second prompt in the same session) is where the user's words arrive, and
-  the only place a `vc` word can be stopped before the model reads it. Later ones are
+  the only place a `vc` word can be stopped before the model reads it. Automatic resumes
+  also start at zero with the old input, so check the transcript first. Later calls are
   where a message from the user joins the turn as a real user message (`injectSteps`).
 * `PostToolUse` carries no output. The tool's result is in the transcript, under the
   step number both tool hooks name, by the next model call (`adapters/hooks.py`).
@@ -25,6 +26,8 @@ Imported by the hook process, which runs on every tool call: standard library on
 
 from __future__ import annotations
 
+import json
+from pathlib import Path
 from typing import Any
 
 #: How sessions from any Antigravity surface are named. Not `agy`: that is the binary a
@@ -38,6 +41,70 @@ _HANDLED = (
     "The user's message above is a command for the Voice Copilot plugin, and the plugin has "
     "handled it. Don't answer it or mention it."
 )
+
+
+def _last_step(path: Any) -> dict[str, Any] | None:
+    """Read just the end of a possibly very large transcript, only for a vc command."""
+    if not isinstance(path, str) or not path:
+        return None
+    try:
+        transcript = Path(path).expanduser()
+        if not transcript.is_file():
+            return None
+        with transcript.open("rb") as stream:
+            size = stream.seek(0, 2)
+            stream.seek(max(0, size - 65536))
+            tail = stream.read(65536).rstrip()
+        step = json.loads(tail.rsplit(b"\n", 1)[-1])
+    except (OSError, RuntimeError, ValueError):
+        return None
+    return step if isinstance(step, dict) else None
+
+
+def claim_command(payload: dict[str, Any], directory: Path) -> bool:
+    """Only a fresh user command may change state or terminate a run.
+
+    VS Code can restart at invocation zero with an old lastUserInput after a
+    background tool finishes. Terminating that restart triggers another one.
+    Even before the transcript catches up, two hook processes must not act on
+    the same input. Keep receipts outside the switch files that vc off clears.
+    """
+    import hashlib
+
+    sid = payload.get("session_id")
+    if not isinstance(sid, str) or not sid:
+        return False
+    prompt = payload["prompt"].strip()
+    step = _last_step(payload.get("transcript_path"))
+    if step is not None:
+        if step.get("type") != "USER_INPUT" or step.get("source") != "USER_EXPLICIT":
+            return False
+        text = str(step.get("content") or "").strip()
+        if text.startswith("<USER_REQUEST>"):
+            text = text.removeprefix("<USER_REQUEST>").partition("</USER_REQUEST>")[0].strip()
+        if text != prompt:
+            return False
+    try:
+        directory.mkdir(parents=True, exist_ok=True)
+        if step is not None:
+            identity = (sid, step.get("step_index"), step.get("created_at"), prompt)
+            key = hashlib.sha256(json.dumps(identity).encode()).hexdigest()
+            (directory / key).touch(exist_ok=False)
+        else:
+            # No reliable input index. initialNumSteps grows with our own replies.
+            # Suppress consecutive repeats but let a new vc off follow a vc on.
+            last = directory / ("last-" + hashlib.sha256(sid.encode()).hexdigest())
+            digest = hashlib.sha256(prompt.encode()).hexdigest()
+            if last.exists():
+                if last.read_bytes() == digest.encode():
+                    return False
+                last.unlink()
+            with last.open("x", encoding="ascii") as receipt:
+                receipt.write(digest)
+    except OSError:
+        # Already claimed, or no way to record it safely. Let Antigravity proceed.
+        return False
+    return True
 
 
 def _tool_input(args: Any) -> Any:
