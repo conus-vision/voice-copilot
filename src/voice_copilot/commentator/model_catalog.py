@@ -171,7 +171,7 @@ def model_tiers(cli: str | None) -> ModelTiers | None:
                     "have been written by another Codex version",
                     path,
                 )
-        if len(ranked) >= 2:
+        if ranked:
             slugs = tuple(slug for _, slug in ranked)
             return ModelTiers(
                 weakest=_narrator_pick(slugs), strongest=slugs[0], source=source, catalog=slugs

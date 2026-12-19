@@ -12,6 +12,7 @@ import pytest
 from voice_copilot.commentator import model_catalog
 from voice_copilot.commentator.provider_select import (
     resolve_commentator_provider,
+    resolve_for_launch,
     resolve_supervisor,
     supervisor_status_text,
 )
@@ -115,6 +116,45 @@ def test_codex_tiers_follow_the_installed_cli_not_the_shared_cache(
     assert tiers.strongest == "gpt-6-astra"
     assert "gpt-6.2-sol" not in tiers.catalog
     assert calls == [["/bin/codex", "debug", "models"]]
+
+
+def test_unavailable_codex_defaults_are_replaced_even_with_auto_tiers_off(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _installed_codex(monkeypatch, stdout=_OLDER_CLI_CATALOG)
+    cmt = CommentatorConfig(supervisor=SupervisorConfig(mode="watch"))
+    cmt.talk.cli = "codex"
+    resolved, _ = resolve_for_launch(cmt, cli="codex", binary="/bin/codex")
+    assert resolved.provider.options["model"] == "gpt-5.6-luna"
+    assert resolved.talk.model == "gpt-5.6-luna"
+    assert resolved.supervisor.model == "gpt-6-astra"
+    assert cmt.talk.model is None
+    cmt.talk.model = "my-model"
+    cmt.per_cli["codex"] = CommentatorCliOverride(model="my-narrator", supervisor_model="my-review")
+    resolved, _ = resolve_for_launch(cmt, cli="codex", binary="/bin/codex")
+    assert resolved.talk.model == "my-model"
+    assert resolved.provider.options["model"] == "my-narrator"
+    assert resolved.supervisor.model == "my-review"
+
+
+def test_codex_with_one_model_and_a_different_cli_watching(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _installed_codex(monkeypatch, stdout=json.dumps({"models": [{"slug": "only-model"}]}))
+    cmt = CommentatorConfig()
+    cmt.talk.cli = "codex"
+    resolved, _ = resolve_for_launch(cmt, cli="claude", binary="/bin/claude")
+    assert resolved.talk.model == "only-model"
+    assert "model" not in resolved.provider.options
+
+
+def test_cli_defaults_leave_api_models_alone(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls = _installed_codex(monkeypatch, stdout=_OLDER_CLI_CATALOG)
+    cmt = CommentatorConfig(mode="api", supervisor=SupervisorConfig(mode="watch"))
+    resolved, _ = resolve_for_launch(cmt, cli="codex", binary="/bin/codex")
+    assert resolved.provider == cmt.provider
+    assert resolved.supervisor.model is None
+    assert calls == []
 
 
 def test_codex_is_asked_once_not_on_every_resolve(

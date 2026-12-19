@@ -1,7 +1,8 @@
 # Partner mode
 
-> **Status: the conversation in text (`vc talk`) is built; the mode itself, voice,
-> investigations and edits are proposed.** The shape below was agreed with the
+> **Status: the conversation in text (`vc talk`) is built; project context and notes
+> are available with `vc talk on`. A separate mode in the panel, voice input for this
+> conversation, investigations and edits are proposed.** The shape below was agreed with the
 > maintainer on 2026-11-30. Defaults, numbers and names marked *provisional* are
 > proposals, not decisions. The research behind it is the local report
 > `reports/Живой голосовой диалог с комментатором.md` (not committed).
@@ -147,7 +148,13 @@ plugin, in any way of working. It is stage 1 without the voice.
   companion through the plugin hook and was answered by the running `claude -p` in
   5.6 s, then spoken. Through the direct call, five turns: "yes" sent the instruction
   once, the process started over after the fourth turn, warm turns took 1.5–5 s for the
-  whole reply and the first turn of a new process 5–8.5 s. The Codex path has not run.
+  whole reply and the first turn of a new process 5–8.5 s.
+- **Codex, 2026-12-20**. Two synthetic prompts went through the installed Codex hook,
+  an isolated companion and the real Codex CLI as the talker. Given a recorded test
+  result, it answered both questions correctly (two passed, one failed) in about
+  four seconds each. With only a hypothetical question and no test output, it gave a
+  wrong count once. Check the output before relying on a spoken count. This exercise
+  covered the hook and model path, without the interactive UI or audio playback.
 
 ## Notes between sessions
 

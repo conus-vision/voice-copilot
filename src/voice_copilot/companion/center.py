@@ -811,7 +811,7 @@ class CommandCenter:
         self._adapter.notify(sid, text)
 
     async def _do_talk(self, args: list[str], sid: str | None) -> dict[str, Any]:
-        if args[0] == "switch":
+        if len(args) == 2 and args[0] == "switch":
             cfg: Config = self._state.config.model_copy(deep=True)
             cfg.commentator.talk.enabled = args[1] == "on"
             await self._apply(cfg)

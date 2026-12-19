@@ -445,19 +445,22 @@ async def test_a_question_is_answered_aloud_and_in_the_cli(
     assert w["adapter"].take_notices("s") == ["It is waiting for the tests."]
 
 
-async def test_vc_talk_is_answered_aloud_and_in_the_cli(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("words", ["what is it doing?", "switch"])
+async def test_vc_talk_is_answered_aloud_and_in_the_cli(
+    monkeypatch: pytest.MonkeyPatch, words: str
+) -> None:
     w = _center(monkeypatch)
     monkeypatch.setattr(w["commentator"], "_talker", lambda: (w["llm"], None, None))
     await w["adapter"].handle_hook("pi", {"hook_event_name": "SessionStart", "session_id": "s"})
     async with w["bus"].subscribe() as q:
-        answer = await w["center"].run("talk", ["what is it doing?"], "s")
+        answer = await w["center"].run("talk", [words], "s")
         assert "VC is thinking" in answer["text"]
         await asyncio.gather(*w["center"]._answers)
         spoken = [
             e.payload["text"] for e in _drained(q) if e.kind is EventKind.COMMENTATOR_UTTERANCE
         ]
     assert spoken == ["It is waiting for the tests."]
-    assert "THE USER SAYS NOW: what is it doing?" in w["llm"].prompts[0]
+    assert f"THE USER SAYS NOW: {words}" in w["llm"].prompts[0]
     assert w["adapter"].take_notices("s") == ["It is waiting for the tests."]
 
 
